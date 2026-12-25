@@ -1,3 +1,7 @@
 # dbt analytics layer (analytics/). Installed into the main venv; Airflow calls venv/bin/dbt via Cosmos.
 dbt-core==1.12.5
 dbt-postgres==1.11.0
+
+# Iceberg lake (src/lake)
+pyiceberg[pyarrow,sql-postgres,pyiceberg-core]==0.12.0
+pyarrow==27.0.0

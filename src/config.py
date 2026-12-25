@@ -3,6 +3,7 @@ Producer configuration. The API has its own pydantic settings in src/api/config.
 """
 
 import os
+from urllib.parse import quote
 
 from dotenv import load_dotenv
 
@@ -55,3 +56,17 @@ LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 # ============================================
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
+
+# ============================================
+# Iceberg lake (src/lake): files in S3-compatible storage, catalog in the PostgreSQL above
+# ============================================
+LAKE_CATALOG = {
+    "uri": "postgresql+psycopg2://{user}:{password}@{host}:{port}/{database}".format(
+        **POSTGRES_CONNECT_KWARGS | {"password": quote(POSTGRES_CONNECT_KWARGS["password"], safe="")}),
+    "warehouse": os.getenv("LAKE_WAREHOUSE", "s3://crypto-lake"),
+    "s3.region": os.getenv("LAKE_S3_REGION", "us-east-1"),
+    # The defaults are the local container's. For real S3, set LAKE_S3_ENDPOINT=https://s3.<region>.amazonaws.com.
+    "s3.endpoint": os.getenv("LAKE_S3_ENDPOINT", "http://127.0.0.1:8333"),
+    "s3.access-key-id": os.getenv("LAKE_S3_ACCESS_KEY", "crypto"),
+    "s3.secret-access-key": os.getenv("LAKE_S3_SECRET_KEY", "crypto-secret"),
+}
