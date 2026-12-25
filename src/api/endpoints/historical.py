@@ -2,7 +2,7 @@
 Historical price endpoints backed by PostgreSQL / TimescaleDB.
 
 Uses asyncpg natively so queries do not block the ASGI event loop.
-Per-request timing is handled by TimingMiddleware, not inline here.
+Every query goes through the pool, so a connection is held for the query and not for the request.
 """
 
 import logging
@@ -12,7 +12,7 @@ from typing import List, Optional
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from ..database import get_db
+from ..database import get_pool
 from ..models import ErrorResponse, HistoricalPriceResponse
 from ..registry import require_symbol, symbols_of
 
@@ -77,8 +77,8 @@ async def get_historical_prices(
     offset: int = Query(0, ge=0, description="Records to skip for pagination"),
     order_by: str = Query("desc", pattern="^(asc|desc)$", description="Sort order"),
     interval: str = Query("1m", pattern="^(1m|5m|15m|1h)$", description="Candle interval"),
-    conn: asyncpg.Connection = Depends(get_db)
-) -> List[HistoricalPriceResponse]:
+    pool: asyncpg.Pool = Depends(get_pool)
+) -> List[dict]:
     symbol = require_symbol(symbols_of(request), symbol)
 
     end_time = _as_utc(end_time) or datetime.now(timezone.utc)
@@ -109,7 +109,8 @@ async def get_historical_prices(
                 p.vwap,
                 p.volume,
                 p.quote_volume,
-                p.trade_count
+                p.trade_count,
+                COUNT(*) OVER () AS total  -- rows in range before LIMIT, without a second query
             FROM {relation} p
             JOIN cryptocurrencies c ON p.crypto_id = c.id
             WHERE c.symbol = $1
@@ -118,22 +119,7 @@ async def get_historical_prices(
             ORDER BY p.{time_col} {order_clause}
             LIMIT $4 OFFSET $5
         """
-        rows = await conn.fetch(sql, symbol, start_time, end_time, limit, offset)
-
-        count_sql = f"""
-            SELECT COUNT(*)
-            FROM {relation} p
-            JOIN cryptocurrencies c ON p.crypto_id = c.id
-            WHERE c.symbol = $1
-                AND p.{time_col} >= $2
-                AND p.{time_col} <= $3
-        """
-        total_count = await conn.fetchval(count_sql, symbol, start_time, end_time)
-
-        response.headers["X-Total-Count"] = str(total_count)
-        response.headers["X-Returned-Count"] = str(len(rows))
-        response.headers["X-Has-More"] = str(offset + len(rows) < total_count).lower()
-        response.headers["X-Cache-Hit"] = "false"
+        rows = await pool.fetch(sql, symbol, start_time, end_time, limit, offset)
 
         if not rows:
             logger.warning("No historical data for %s between %s and %s", symbol, start_time, end_time)
@@ -142,25 +128,13 @@ async def get_historical_prices(
                 detail=f"No historical data found for {symbol} in the specified time range"
             )
 
-        results = [
-            HistoricalPriceResponse(
-                symbol=row["symbol"],
-                window_start=row["window_start"],
-                window_end=row["window_end"],
-                open_price=row["open_price"],
-                high_price=row["high_price"],
-                low_price=row["low_price"],
-                close_price=row["close_price"],
-                vwap=row["vwap"],
-                volume=row["volume"],
-                quote_volume=row["quote_volume"],
-                trade_count=row["trade_count"]
-            )
-            for row in rows
-        ]
+        total_count = rows[0]["total"]
+        response.headers["X-Total-Count"] = str(total_count)
+        response.headers["X-Returned-Count"] = str(len(rows))
+        response.headers["X-Has-More"] = str(offset + len(rows) < total_count).lower()
+        response.headers["X-Cache-Hit"] = "false"
 
-        logger.info("Retrieved %d/%d historical records for %s", len(results), total_count, symbol)
-        return results
+        return [dict(row) for row in rows]  # validated once, by response_model
 
     except HTTPException:
         raise
@@ -180,7 +154,7 @@ async def get_price_stats(
     start_time: Optional[datetime] = Query(None),
     end_time: Optional[datetime] = Query(None),
     interval: str = Query("1m", pattern="^(1m|5m|15m|1h)$", description="Candle interval"),
-    conn: asyncpg.Connection = Depends(get_db)
+    pool: asyncpg.Pool = Depends(get_pool)
 ):
     symbol = require_symbol(symbols_of(request), symbol)
 
@@ -202,7 +176,7 @@ async def get_price_stats(
                 AND p.{time_col} >= $2
                 AND p.{time_col} <= $3
         """
-        row = await conn.fetchrow(sql, symbol, start_time, end_time)
+        row = await pool.fetchrow(sql, symbol, start_time, end_time)
 
         if not row or row["lowest"] is None:
             raise HTTPException(status_code=404, detail=f"No data found for {symbol}")
@@ -238,7 +212,7 @@ async def get_price_stats(
 async def get_latest_historical(
     request: Request,
     symbol: str,
-    conn: asyncpg.Connection = Depends(get_db)
+    pool: asyncpg.Pool = Depends(get_pool)
 ) -> HistoricalPriceResponse:
     symbol = require_symbol(symbols_of(request), symbol)
 
@@ -262,7 +236,7 @@ async def get_latest_historical(
             ORDER BY p.window_start DESC
             LIMIT 1
         """
-        row = await conn.fetchrow(sql, symbol)
+        row = await pool.fetchrow(sql, symbol)
 
         if not row:
             raise HTTPException(status_code=404, detail=f"No data found for {symbol}")

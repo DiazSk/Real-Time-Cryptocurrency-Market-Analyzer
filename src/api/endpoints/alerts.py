@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from ..database import get_db
+from ..database import get_pool
 from ..registry import require_symbol, symbols_of
 
 logger = logging.getLogger(__name__)
@@ -60,12 +60,12 @@ async def get_alerts(
     symbol: str,
     limit: int = Query(10, ge=1, le=100, description="Maximum alerts to return"),
     hours: int = Query(24, ge=1, le=168, description="Look back period in hours"),
-    conn: asyncpg.Connection = Depends(get_db)
+    pool: asyncpg.Pool = Depends(get_pool)
 ):
     symbol = require_symbol(symbols_of(request), symbol, allow_all=True)
 
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
-    rows = await conn.fetch(ALERTS_SQL, None if symbol == "ALL" else symbol, cutoff, limit)
+    rows = await pool.fetch(ALERTS_SQL, None if symbol == "ALL" else symbol, cutoff, limit)
     alerts = [_serialize_alert(row) for row in rows]
 
     response.headers["X-Total-Alerts"] = str(len(alerts))
@@ -83,6 +83,6 @@ async def get_all_alerts(
     response: Response,
     limit: int = Query(20, ge=1, le=100),
     hours: int = Query(24, ge=1, le=168),
-    conn: asyncpg.Connection = Depends(get_db)
+    pool: asyncpg.Pool = Depends(get_pool)
 ):
-    return await get_alerts(request, response, "ALL", limit, hours, conn)
+    return await get_alerts(request, response, "ALL", limit, hours, pool)

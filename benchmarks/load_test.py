@@ -9,6 +9,7 @@ import json
 import subprocess
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 
 import httpx
 from websockets.asyncio.client import connect
@@ -26,6 +27,7 @@ from benchmarks.common import (
 )
 from benchmarks.stats import delivery_ratios, max_passing_step, percentiles, step_passed
 
+GENERATOR_PROCESSES = 5
 ENDPOINTS = [
     "/api/v1/latest/all",
     "/api/v1/latest/BTC",
@@ -53,12 +55,33 @@ async def _rest_worker(client, deadline, samples, errors, sources):
             errors[path] += 1
 
 
-async def rest_level(clients, seconds):
+async def _rest_clients(base_url, clients, start_at, seconds):
     samples, errors, sources = defaultdict(list), Counter(), Counter()
     limits = httpx.Limits(max_connections=clients, max_keepalive_connections=clients)
-    async with httpx.AsyncClient(base_url=API_URL, timeout=5, limits=limits) as client:
+    async with httpx.AsyncClient(base_url=base_url, timeout=5, limits=limits) as client:
+        await asyncio.sleep(start_at - time.time())
         deadline = time.monotonic() + seconds
         await asyncio.gather(*(_rest_worker(client, deadline, samples, errors, sources) for _ in range(clients)))
+    return samples, errors, sources
+
+
+def _rest_process(args):
+    return asyncio.run(_rest_clients(*args))
+
+
+def rest_level(clients, seconds, base_url=API_URL):
+    """Spread the clients over several processes: one Python process tops out before the API does,
+    and what it then measures is its own queue."""
+    processes = min(clients, GENERATOR_PROCESSES)
+    shares = [clients // processes + (i < clients % processes) for i in range(processes)]
+    start_at = time.time() + 2  # once every process has imported and connected
+    samples, errors, sources = defaultdict(list), Counter(), Counter()
+    with ProcessPoolExecutor(processes) as pool:
+        for s, e, src in pool.map(_rest_process, [(base_url, n, start_at, seconds) for n in shares]):
+            for path, ms in s.items():
+                samples[path] += ms
+            errors += e
+            sources += src
     endpoints = {}
     for path in ENDPOINTS:
         ok = samples[path]
@@ -70,7 +93,8 @@ async def rest_level(clients, seconds):
             "latency_ms": percentiles(ok),
         }
     all_ok = [ms for path in ENDPOINTS for ms in samples[path]]
-    return {"clients": clients, "latency_ms": percentiles(all_ok), "endpoints": endpoints, "latest_sources": dict(sources)}
+    return {"clients": clients, "rps": len(all_ok) / seconds, "latency_ms": percentiles(all_ok), "endpoints": endpoints,
+            "latest_sources": dict(sources)}
 
 
 async def _read_trades(ws, deadline, lags_ms):
@@ -133,7 +157,7 @@ async def run(args):
     rest = []
     for level in args.levels:
         print(f"REST: {level} clients for {args.rest_seconds}s")
-        rest.append(await rest_level(level, args.rest_seconds))
+        rest.append(rest_level(level, args.rest_seconds))
     ws = []
     for step in args.ws_steps:
         print(f"WS: {step} clients for {args.ws_seconds}s")
@@ -161,10 +185,10 @@ def _fmt(v):
 
 
 def summarize(result):
-    print("\nREST (all endpoints)      p50     p95     p99   ms")
+    print("\nREST (all endpoints)    req/s     p50     p95     p99   ms")
     for level in result["rest"]:
         lat = level["latency_ms"]
-        print(f"  {level['clients']:>3} clients         {_fmt(lat['p50']):>7} {_fmt(lat['p95']):>7} {_fmt(lat['p99']):>7}")
+        print(f"  {level['clients']:>3} clients       {level['rps']:>7.0f} {_fmt(lat['p50']):>7} {_fmt(lat['p95']):>7} {_fmt(lat['p99']):>7}")
     print("\nWebSocket  clients  connected  min delivery  p95 lag ms  passed")
     for s in result["websocket"]["steps"]:
         print(f"           {s['clients']:>7}  {s['connected']:>9}  {s['min_delivery_ratio']:>12.3f}  "

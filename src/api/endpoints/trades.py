@@ -9,7 +9,7 @@ window. The WebSocket `trade` frames carry it forward from there.
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Request
 
-from ..database import get_db
+from ..database import get_pool
 from ..registry import require_symbol, symbols_of
 
 router = APIRouter(tags=["Trades"])
@@ -25,10 +25,10 @@ async def recent_trades(
     request: Request,
     symbol: str,
     seconds: int = Query(60, ge=1, le=300, description="Look-back window in seconds (1-300)"),
-    conn: asyncpg.Connection = Depends(get_db),
+    pool: asyncpg.Pool = Depends(get_pool),
 ):
     symbol = require_symbol(symbols_of(request), symbol)
-    rows = await conn.fetch(
+    rows = await pool.fetch(
         """
         SELECT EXTRACT(EPOCH FROM t.event_time)::float8 AS time, t.price::float8 AS price
         FROM raw_trades t

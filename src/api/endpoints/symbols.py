@@ -8,7 +8,7 @@ panel without each component needing to know the full supported-symbol list.
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Request
 
-from ..database import get_db
+from ..database import get_pool
 from ..registry import symbols_of
 
 router = APIRouter(tags=["Symbols"])
@@ -41,7 +41,7 @@ async def trending_symbols(
     limit: int = Query(10, ge=1, le=50, description="Max rows to return (1-50)"),
     direction: str = Query("abs", pattern="^(abs|gainers|losers)$",
                            description="Sort: abs (biggest movers), gainers, or losers"),
-    conn: asyncpg.Connection = Depends(get_db),
+    pool: asyncpg.Pool = Depends(get_pool),
 ):
     order_clause = {
         "abs": "ABS(price_change_24h) DESC",
@@ -86,7 +86,7 @@ async def trending_symbols(
         ORDER BY {order_clause}
         LIMIT $1
     """
-    rows = await conn.fetch(sql, limit)
+    rows = await pool.fetch(sql, limit)
     return {
         "direction": direction,
         "count": len(rows),
