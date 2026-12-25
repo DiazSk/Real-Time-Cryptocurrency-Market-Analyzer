@@ -19,12 +19,15 @@ KAFKA_PRODUCER_CONFIG = {
     "bootstrap_servers": KAFKA_BOOTSTRAP_SERVERS,
     "key_serializer": lambda k: k.encode("utf-8"),
     "value_serializer": lambda v: v.encode("utf-8"),
+    # The broker drops retried batches it already has and keeps per-partition order, which is what
+    # lets Flink's DedupByTradeId work with a single last-seen trade_id per symbol.
     "acks": "all",
-    "retries": 5,
-    # One in-flight request keeps per-partition order even when a send is retried.
-    # A retry duplicate therefore lands right after the original, which is what
-    # lets Flink's DedupByTradeId drop it with a single last-seen trade_id per symbol.
-    "max_in_flight_requests_per_connection": 1,
+    "enable_idempotence": True,
+    # Trades wait in memory through a broker outage of up to 10 minutes. At ~10 trades/s that is a
+    # few MB; anything lost beyond it is restored from the REST API by src/backfill/trade_gaps.py.
+    "delivery_timeout_ms": 10 * 60 * 1000,
+    # send() runs on the WebSocket's event loop, so it must never block for long.
+    "max_block_ms": 1000,
     "linger_ms": 20,
     "compression_type": "gzip",
 }

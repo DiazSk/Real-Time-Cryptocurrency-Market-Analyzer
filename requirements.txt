@@ -1,4 +1,4 @@
-kafka-python-ng==2.2.3           # Python 3.13-compatible Kafka client
+kafka-python==3.0.13             # maintained client; idempotent producer
 websockets==13.1                 # Coinbase WebSocket client (asyncio API)
 pydantic==2.10.3                 # Trade validation (shared with the API)
 asyncpg==0.30.0                  # Symbol registry reads (shared with the API)

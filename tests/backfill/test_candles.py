@@ -20,8 +20,10 @@ def test_no_windows_when_start_is_not_before_end():
     assert list(candle_windows(T, T)) == []
 
 
-def test_resume_starts_one_minute_before_last_bucket():
-    assert candle_start(T, T + 60 * M) == T - M
+def test_resume_refetches_minutes_coinbase_may_have_published_late():
+    # Thin pairs' candles appear up to ~3 minutes late, first missing and then partial. Starting right
+    # at the newest stored bucket would keep an older missing or partial minute forever.
+    assert candle_start(T, T + 60 * M) <= T - 10 * M
 
 
 def test_first_run_starts_90_days_back():

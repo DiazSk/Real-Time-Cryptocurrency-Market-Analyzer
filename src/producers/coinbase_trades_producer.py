@@ -23,6 +23,7 @@ from typing import Literal, Optional
 import asyncpg
 import redis
 from kafka import KafkaProducer
+from kafka.errors import KafkaError
 from pydantic import AwareDatetime, BaseModel, Field, field_serializer
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
@@ -153,12 +154,16 @@ class CoinbaseTradeProducer:
         if gap:
             logger.warning("%s: %d trades missed before trade_id %d", trade.symbol, gap, trade.trade_id)
 
-        # Trade-off: KafkaProducer.send can block the event loop briefly on first metadata fetch
-        # or a full buffer; fine at ~10 trades/s, move to aiokafka if throughput grows 100x.
-        self.kafka.send(self.topic, key=trade.symbol, value=trade.model_dump_json()).add_errback(
-            self._on_send_error
-        )
-        self.stats["published"] += 1
+        # Trade-off: KafkaProducer.send can block the event loop for up to max_block_ms while it
+        # fetches metadata; fine at ~10 trades/s, move to aiokafka if throughput grows 100x.
+        try:
+            self.kafka.send(self.topic, key=trade.symbol, value=trade.model_dump_json()).add_errback(
+                self._on_send_error
+            )
+            self.stats["published"] += 1
+        except KafkaError as e:
+            # Keep reading the feed: the missing trade_id is found and repaired from REST later.
+            self._on_send_error(e)
         self._publish_trade(trade)
 
     def _publish_trade(self, trade: Trade) -> None:

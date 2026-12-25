@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 
 import pytest
+from kafka.errors import KafkaTimeoutError
 
 from src.producers.coinbase_trades_producer import (
     CoinbaseTradeProducer,
@@ -209,3 +210,21 @@ def test_build_redis_client_has_bounded_socket_timeouts():
     assert kwargs["socket_connect_timeout"] == 0.5
     assert kwargs["socket_timeout"] == 0.5
     assert kwargs["health_check_interval"] > 0
+
+
+def test_kafka_outage_does_not_kill_the_feed(producer):
+    # send() raises KafkaTimeoutError itself when the buffer is full or metadata can't be fetched.
+    def send(topic, key, value):
+        raise KafkaTimeoutError("Failed to allocate memory within the configured max blocking time")
+
+    producer.kafka.send = send
+    producer.handle_message(json.dumps(match()))  # must not raise: the REST gap repair restores the trade
+    assert producer.stats["send_errors"] == 1
+    assert producer.stats["published"] == 0
+
+
+def test_producer_config_survives_a_ten_minute_broker_outage_without_reordering():
+    from src.config import KAFKA_PRODUCER_CONFIG as cfg
+    assert cfg["enable_idempotence"] is True and cfg["acks"] == "all"
+    assert cfg["delivery_timeout_ms"] >= 10 * 60 * 1000
+    assert cfg["max_block_ms"] <= 1000  # send() runs on the WebSocket's event loop

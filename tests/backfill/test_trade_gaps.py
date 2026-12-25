@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import httpx
 
 from src.backfill.coinbase import CoinbaseRest
+from src.backfill.reconcile import reconcile_candles
 from src.backfill.trade_gaps import MAX_GAP, fetch_gap, repair_gaps, select_missing
 from src.candle_sql import CANDLE_UPSERT_FROM_RAW_SQL
 
@@ -118,3 +119,18 @@ def test_no_refresh_when_nothing_was_repaired():
     conn = FakeConn(gaps=[])
     repair_gaps(conn, api)
     assert not any("refresh_continuous_aggregate" in c[1] for c in conn.calls)
+
+
+def test_reconcile_recomputes_stale_minutes_and_refreshes_the_rollups():
+    minute = datetime(2026, 9, 27, 7, 50, tzinfo=timezone.utc)
+    conn = FakeConn(gaps=[("BTC", minute), ("ETH", minute)])
+    assert reconcile_candles(conn) == 2
+    recomputes = [c[2] for c in conn.calls if c[1] == CANDLE_UPSERT_FROM_RAW_SQL]
+    assert [(p[0], p[2]) for p in recomputes] == [(minute, "BTC"), (minute, "ETH")]
+    assert sum("refresh_continuous_aggregate" in c[1] for c in conn.calls) == 3
+
+
+def test_reconcile_with_nothing_stale_touches_nothing():
+    conn = FakeConn(gaps=[])
+    assert reconcile_candles(conn) == 0
+    assert len(conn.calls) == 1 and conn.commits == 1  # only the lookup; no transaction left open

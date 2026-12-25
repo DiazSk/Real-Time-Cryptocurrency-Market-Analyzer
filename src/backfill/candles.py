@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 MINUTE = timedelta(minutes=1)
 WINDOW = 300 * MINUTE  # one request spans [s, s + 299 min]: 300 buckets, the API maximum
 HISTORY = timedelta(days=90)
+# Coinbase publishes thin pairs' candles up to ~3 minutes late: missing at first, then partial.
+OVERLAP = 15 * MINUTE
 
 SYMBOLS_SQL = "SELECT id, symbol, coinbase_product FROM cryptocurrencies WHERE is_active ORDER BY symbol"
 LAST_BUCKET_SQL = "SELECT max(bucket) FROM coinbase_candles_1m WHERE crypto_id = %s"
@@ -30,8 +32,8 @@ def candle_windows(start, end):
 
 
 def candle_start(last_bucket, end):
-    """Re-fetch the last (possibly partial) minute on resume; 90 days back on a first run."""
-    return last_bucket - MINUTE if last_bucket else end - HISTORY
+    """Re-fetch the newest minutes on resume, since they may have been incomplete; 90 days back on a first run."""
+    return last_bucket - OVERLAP if last_bucket else end - HISTORY
 
 
 def parse_candle(row):
