@@ -3,6 +3,8 @@
 # Profiles add to the always-on core (Kafka, TimescaleDB, Redis, producer, API, UI):
 #   flink       the Flink cluster, running the job in application mode
 #   lite        a single Python consumer instead of Flink, for machines with little RAM
+#   lake        S3-compatible storage for the Iceberg archive of raw trades
+#   monitoring  Prometheus with alert rules, and a Grafana dashboard
 #   tools       Kafka UI and pgAdmin
 
 x-app-env: &app-env
@@ -48,6 +50,8 @@ x-flink: &flink
       state.backend.incremental: true
       state.checkpoints.dir: file:///opt/flink/data/checkpoints
       state.savepoints.dir: file:///opt/flink/data/savepoints
+      metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+      metrics.reporter.prom.port: 9249
       restart-strategy.type: exponential-delay
       restart-strategy.exponential-delay.initial-backoff: 1s
       restart-strategy.exponential-delay.max-backoff: 30s
@@ -190,6 +194,52 @@ services:
     environment: *app-env
     profiles: [lite]
 
+  # The access key is a local default, and the port is reachable from this machine only.
+  s3:
+    image: chrislusf/seaweedfs:4.59
+    container_name: s3
+    profiles: [lake]
+    command: ["mini", "-dir=/data", "-bucket=crypto-lake", "-ip.bind=0.0.0.0", "-admin.ui=false", "-webdav=false"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${LAKE_S3_ACCESS_KEY:-crypto}
+      AWS_SECRET_ACCESS_KEY: ${LAKE_S3_SECRET_KEY:-crypto-secret}
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - lake_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: prometheus
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.4.18
+    container_name: grafana
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"  # view-only, and reachable from this machine only
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/pipeline.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    restart: unless-stopped
+
   kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:v1.5.1
     container_name: kafka-ui
@@ -223,4 +273,6 @@ volumes:
   flink_state:
   postgres_data:
   redis_data:
+  lake_data:
+  prometheus_data:
   pgadmin_data:

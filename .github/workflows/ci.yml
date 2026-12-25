@@ -24,6 +24,10 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-api.txt -r requirements-analysis.txt -r requirements-analytics.txt -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -q
+      - name: Alert rules fire when they should
+        run: >-
+          docker run --rm -v ./monitoring/prometheus:/p --entrypoint promtool
+          prom/prometheus:v3.17.0 test rules /p/alerts_test.yml
 
   flink:
     runs-on: ubuntu-latest

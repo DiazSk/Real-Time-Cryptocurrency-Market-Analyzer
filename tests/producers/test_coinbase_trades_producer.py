@@ -228,3 +228,11 @@ def test_producer_config_survives_a_ten_minute_broker_outage_without_reordering(
     assert cfg["enable_idempotence"] is True and cfg["acks"] == "all"
     assert cfg["delivery_timeout_ms"] >= 10 * 60 * 1000
     assert cfg["max_block_ms"] <= 1000  # send() runs on the WebSocket's event loop
+
+
+def test_metrics_expose_the_stats_and_missed_trades(producer):
+    producer.handle_message(json.dumps(match(trade_id=1)))
+    producer.handle_message(json.dumps(match(trade_id=5)))
+    samples = {(s.name, *s.labels.values()): s.value for family in producer.collect() for s in family.samples}
+    assert samples["producer_events_total", "published"] == 2
+    assert samples["producer_missed_trades_total",] == 3

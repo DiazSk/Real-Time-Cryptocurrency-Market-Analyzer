@@ -6,14 +6,15 @@ import logging
 import sys
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from .config import settings
 from .database import lifespan
 from .endpoints import alerts, historical, latest, symbols, trades, websocket
-from .middleware import PerformanceLoggingMiddleware, RequestTracingMiddleware
+from .middleware import MetricsMiddleware
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,8 +42,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.add_middleware(PerformanceLoggingMiddleware)
-app.add_middleware(RequestTracingMiddleware)
+app.add_middleware(MetricsMiddleware)
 
 
 @app.get("/", tags=["Root"])
@@ -81,6 +81,11 @@ async def health_check(request: Request):
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "services": services
     }
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.exception_handler(Exception)

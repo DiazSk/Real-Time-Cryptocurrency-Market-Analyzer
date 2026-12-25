@@ -24,6 +24,8 @@ import asyncpg
 import redis
 from kafka import KafkaProducer
 from kafka.errors import KafkaError
+from prometheus_client import REGISTRY, Histogram, start_http_server
+from prometheus_client.core import CounterMetricFamily
 from pydantic import AwareDatetime, BaseModel, Field, field_serializer
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
@@ -45,6 +47,12 @@ logger = logging.getLogger(__name__)
 HEALTHY_CONNECTION_SECONDS = 60   # a connection that lived this long resets the backoff
 MAX_BACKOFF_SECONDS = 30.0
 STATS_LOG_INTERVAL_SECONDS = 60
+METRICS_PORT = 9100
+
+TRADE_LAG = Histogram(
+    "producer_trade_lag_seconds", "Exchange trade time to receipt by the producer",
+    buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 60),
+)
 
 
 class Trade(BaseModel):
@@ -129,6 +137,15 @@ class CoinbaseTradeProducer:
         self._last_stats_log = time.monotonic()
         self._last_redis_warn = 0.0
 
+    def collect(self):
+        """Prometheus collector: exposes the same counters the stats log line shows."""
+        events = CounterMetricFamily("producer_events", "Feed messages by outcome", labels=["outcome"])
+        for outcome, count in self.stats.items():
+            events.add_metric([outcome], count)
+        yield events
+        yield CounterMetricFamily("producer_missed_trades", "Trades skipped in Coinbase's contiguous trade_ids",
+                                  value=self.gaps.missed)
+
     def handle_message(self, raw: str) -> None:
         """Validate one WebSocket frame and publish it if it is a new trade."""
         try:
@@ -152,6 +169,8 @@ class CoinbaseTradeProducer:
             return
 
         gap = self.gaps.observe(trade.symbol, trade.trade_id)
+        if kind == "match":  # last_match is the newest trade from before we subscribed
+            TRADE_LAG.observe((trade.ingest_time - trade.event_time).total_seconds())
         if gap is None:
             self.stats["duplicates"] += 1
             return
@@ -253,6 +272,8 @@ async def amain() -> None:
     kafka = KafkaProducer(**KAFKA_PRODUCER_CONFIG)
     redis_client = _build_redis_client()
     producer = CoinbaseTradeProducer(symbols, kafka, KAFKA_TOPIC_TRADES, redis_client=redis_client)
+    REGISTRY.register(producer)
+    start_http_server(METRICS_PORT)
     try:
         await producer.run_forever()
     finally:

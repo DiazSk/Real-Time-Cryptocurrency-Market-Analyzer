@@ -6,7 +6,7 @@ PYTHON  = venv/bin/python
 DB_ENV  = set -a; [ -f .env ] && . ./.env; set +a;
 
 .DEFAULT_GOAL := help
-.PHONY: help start start-lite tools stop status logs destroy deploy-flink reset-flink setup lint test e2e load-test chaos-test migrate backfill dbt dbt-docs analysis airflow-setup airflow
+.PHONY: help start start-lite monitoring tools stop status logs destroy deploy-flink reset-flink setup lint test e2e load-test chaos-test migrate backfill lake dbt dbt-docs analysis airflow-setup airflow
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*?## "} /^## / {printf "\n\033[1m%s\033[0m\n", substr($$0, 4)} /^[a-z-]+:.*?## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -18,6 +18,9 @@ start: ## Build and start everything: Kafka, Flink, TimescaleDB, Redis, producer
 
 start-lite: ## The same, with one Python consumer in place of the Flink cluster
 	$(DC) --profile lite up -d --build --wait
+
+monitoring: ## Add Prometheus (:9090) and the Grafana dashboard (:3001)
+	$(DC) --profile monitoring up -d --wait prometheus grafana
 
 tools: ## Add Kafka UI (:8081) and pgAdmin (:5050)
 	$(DC) --profile tools up -d --wait kafka-ui pgadmin
@@ -80,6 +83,11 @@ migrate: ## Apply configs/migrations/ to an existing database (new databases alr
 
 backfill: ## Load 90 days of Coinbase candles (then only new ones), repair trade gaps and candles
 	$(PYTHON) -m src.backfill all
+
+lake: ## Archive finished days of raw trades to Iceberg, then rebuild yesterday's candles from it to check
+	$(DC) --profile lake up -d --wait s3
+	$(PYTHON) -m src.lake archive
+	$(PYTHON) -m src.lake verify
 
 dbt: ## Build and test every dbt model
 	$(DB_ENV) cd analytics && ../venv/bin/dbt deps --quiet && ../venv/bin/dbt build

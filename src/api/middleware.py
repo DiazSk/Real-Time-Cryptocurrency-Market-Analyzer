@@ -1,41 +1,42 @@
 """
-HTTP middleware: performance telemetry and request tracing.
+Request metrics. A plain ASGI middleware rather than Starlette's BaseHTTPMiddleware, which runs
+every request through an extra task and a memory stream.
 """
 
-import logging
 import time
-import uuid
 
-from fastapi import Request
-from starlette.middleware.base import BaseHTTPMiddleware
+from prometheus_client import Histogram
+from starlette.datastructures import MutableHeaders
 
-logger = logging.getLogger(__name__)
+REQUEST_SECONDS = Histogram(
+    "api_request_duration_seconds", "Time to serve a request", ["route", "status"],
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5),
+)
 
 
-class PerformanceLoggingMiddleware(BaseHTTPMiddleware):
-    """Adds X-Process-Time-Ms to every response using perf_counter for sub-millisecond accuracy."""
+class MetricsMiddleware:
+    """Times every HTTP request: a histogram for Prometheus and an X-Process-Time-Ms header."""
 
-    async def dispatch(self, request: Request, call_next):
-        start = time.perf_counter()
-        logger.info("%s %s", request.method, request.url.path)
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        start, status = time.perf_counter(), 500
+
+        async def send_timed(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                elapsed_ms = (time.perf_counter() - start) * 1000
+                MutableHeaders(scope=message)["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+            await send(message)
+
         try:
-            response = await call_next(request)
-            elapsed_ms = (time.perf_counter() - start) * 1000
-            response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
-            logger.info("%s %s -> %s (%.2fms)",
-                        request.method, request.url.path, response.status_code, elapsed_ms)
-            return response
-        except Exception as e:
-            elapsed_ms = (time.perf_counter() - start) * 1000
-            logger.error("%s %s -> ERROR: %s (%.2fms)",
-                         request.method, request.url.path, e, elapsed_ms)
-            raise
-
-
-class RequestTracingMiddleware(BaseHTTPMiddleware):
-    """Attaches a UUID4 request ID to every response for distributed tracing."""
-
-    async def dispatch(self, request: Request, call_next):
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = uuid.uuid4().hex
-        return response
+            await self.app(scope, receive, send_timed)
+        finally:
+            # The route template, not the URL, so that the number of time series stays bounded.
+            route = getattr(scope.get("route"), "path", "unmatched")
+            REQUEST_SECONDS.labels(route, status).observe(time.perf_counter() - start)

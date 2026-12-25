@@ -1,0 +1,42 @@
+# docker run --rm -v ./monitoring/prometheus:/p --entrypoint promtool prom/prometheus:v3.17.0 test rules /p/alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+
+tests:
+  - name: trades stop, checkpoints stop and one trade is missed
+    interval: 30s
+    input_series:
+      - series: 'flink_taskmanager_job_task_operator_numRecordsIn{operator_name="Sink:_raw_trades_Sink"}'
+        values: "0+300x10 3000x20"        # flows for 5 minutes, then nothing
+      - series: flink_jobmanager_job_numberOfCompletedCheckpoints
+        values: "0+1x10 10x20"
+      - series: producer_missed_trades_total
+        values: "0x10 1x20"
+    alert_rule_test:
+      - {eval_time: 5m, alertname: PipelineStalled, exp_alerts: []}
+      - eval_time: 9m
+        alertname: PipelineStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: No trade has reached raw_trades for 2 minutes}
+      - {eval_time: 9m, alertname: CheckpointsFailing, exp_alerts: []}
+      - eval_time: 12m
+        alertname: CheckpointsFailing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: Flink has not completed a checkpoint for 5 minutes}
+      - eval_time: 6m
+        alertname: TradesMissed
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: 1 trades missed from the feed; the hourly gap repair should restore them}
+
+  - name: Flink is not there at all
+    interval: 30s
+    input_series: []
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PipelineStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: No trade has reached raw_trades for 2 minutes}
