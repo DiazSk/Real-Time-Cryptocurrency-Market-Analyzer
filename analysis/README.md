@@ -48,7 +48,17 @@ A **signal** here is a 1-minute move with |z| > 4. It's the SQL version of the p
 - **A hypothesis ruled out:** tick-size rounding doesn't explain the close-price misses on thin pairs.
   - Even at each pair's lowest price in the 90 days, the largest price tick is **0.017%** of price (AVAX), so a one-tick difference can never exceed the 0.05% tolerance.
   - A rank correlation between tick size and agreement is shown in the notebook, but with 8 pairs it's underpowered (ρ = −0.37, p = 0.37) and only secondary.
-- **Open question:** POL's close-price misses (31% of its minutes) remain unexplained.
+- **The misses are in Coinbase's own data:** its official candles didn't match its own trade tape. Rebuilding POL candles from Coinbase's public trades endpoint, with no pipeline data involved, misses the official close just as often on the same days.
+
+  | POL-USD, 3 hours from 07:00 UTC | Minutes compared | Close misses | Volume misses |
+  |---|---|---|---|
+  | 2026-09-26 (pipeline run) | 147 | 46 | 75 |
+  | 2026-09-27 (pipeline run) | 121 | 41 | 80 |
+  | 2026-12-20 | 90 | **0** | **0** |
+
+  - The trades themselves agree: 13,262 trades the pipeline streamed for BTC, DOGE and POL have the same time, price and size as Coinbase's tape.
+  - Some official candles include trades from the neighbouring minute. No constant time shift explains it, and why Coinbase built them that way isn't something I can see from outside.
+  - To reproduce: `python -m analysis.tape_vs_candles POL-USD 2026-09-26 2026-12-20`
 
 ## Limitations
 
