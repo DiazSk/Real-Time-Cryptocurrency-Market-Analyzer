@@ -6,7 +6,7 @@ PYTHON  = venv/bin/python
 DB_ENV  = set -a; [ -f .env ] && . ./.env; set +a;
 
 .DEFAULT_GOAL := help
-.PHONY: help start start-lite tools stop status logs destroy deploy-flink reset-flink setup lint test load-test chaos-test migrate backfill dbt dbt-docs analysis airflow-setup airflow
+.PHONY: help start start-lite tools stop status logs destroy deploy-flink reset-flink setup lint test e2e load-test chaos-test migrate backfill dbt dbt-docs analysis airflow-setup airflow
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*?## "} /^## / {printf "\n\033[1m%s\033[0m\n", substr($$0, 4)} /^[a-z-]+:.*?## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -58,6 +58,14 @@ lint: ## Lint the Python code
 test: lint ## Lint, then run the Python and Flink unit tests
 	$(PYTHON) -m pytest -q
 	cd src/flink_jobs && mvn -q test
+
+E2E = $(DC) -p crypto-e2e --profile flink
+
+e2e: ## Run fixed trades through real Kafka, Flink, Postgres and Redis (run `make stop` first)
+	$(E2E) up -d --build --wait api jobmanager taskmanager
+	KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092 $(PYTHON) -m pytest -m e2e; result=$$?; \
+	[ $$result = 0 ] || $(E2E) logs --tail 100 jobmanager taskmanager; \
+	$(E2E) down --volumes; exit $$result
 
 load-test: ## Measure REST latency, WebSocket fan-out and freshness (stack must be up)
 	$(PYTHON) -m benchmarks.load_test

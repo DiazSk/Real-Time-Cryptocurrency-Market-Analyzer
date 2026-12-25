@@ -11,7 +11,7 @@ load_dotenv()
 # ============================================
 # Kafka
 # ============================================
-KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092")
 # A new variable name on purpose: older .env files set KAFKA_TOPIC=crypto-prices.
 KAFKA_TOPIC_TRADES = os.getenv("KAFKA_TRADES_TOPIC", "crypto-trades")
 
