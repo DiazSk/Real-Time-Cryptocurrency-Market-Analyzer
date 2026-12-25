@@ -1,4 +1,4 @@
-"""Chaos test: inject 5 failures and measure recovery time, lost trades and candle consistency.
+"""Chaos test: inject 8 failures and measure recovery time, lost trades and candle consistency.
 
 Run with `make chaos-test` against the stack started by `make start`.
 """
@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import json
 import subprocess
+import sys
 import time
 from collections import Counter
 from datetime import timedelta
@@ -20,8 +21,10 @@ from benchmarks.common import API_URL, ROOT, WS_URL, query, require_stack, run_c
 from benchmarks.stats import parse_send_errors, send_errors_delta
 from src.config import POSTGRES_CONNECT_KWARGS
 
-SCENARIOS = ["taskmanager", "kafka", "postgres", "redis", "producer"]
+SCENARIOS = ["taskmanager", "jobmanager", "kafka", "kafka_outage", "postgres", "redis", "flink_without_redis", "producer"]
 BASELINE_S, OUTAGE_S, RECOVERY_TIMEOUT_S, SETTLE_S = 60, 30, 300, 60 + 70
+KAFKA_OUTAGE_S = 180
+REPAIR_WAIT_S = 330  # the repair jobs leave the last 5 minutes to Flink
 CHECKS_SQL = (ROOT / "benchmarks" / "checks.sql").read_text()
 
 stopped_containers = set()  # restarted on exit, even after Ctrl-C
@@ -111,14 +114,21 @@ async def run_scenario(name):
     print(f"[{name}] fault")
     if name == "taskmanager":
         docker("restart", "flink-taskmanager")
+    elif name == "jobmanager":
+        docker("kill", "flink-jobmanager")
+        docker("start", "flink-jobmanager")
     elif name == "kafka":
         docker("restart", "kafka")
-    elif name == "postgres":
-        stop_container("postgres")
-        await asyncio.sleep(OUTAGE_S)
-        docker("start", "postgres")
-        stopped_containers.discard("postgres")
-        outage = OUTAGE_S
+    elif name in ("kafka_outage", "postgres"):
+        container, outage = ("kafka", KAFKA_OUTAGE_S) if name == "kafka_outage" else ("postgres", OUTAGE_S)
+        stop_container(container)
+        await asyncio.sleep(outage)
+        docker("start", container)
+        stopped_containers.discard(container)
+    elif name == "flink_without_redis":
+        # Redis stays down until the end of the scenario: Flink has to come back without it.
+        stop_container("redis")
+        docker("restart", "flink-taskmanager", "flink-jobmanager")
     elif name == "redis":
         stop_probe, cleared, cleared_at = asyncio.Event(), asyncio.Event(), [0.0]
         probe = asyncio.create_task(probe_latest(stop_probe))
@@ -144,6 +154,9 @@ async def run_scenario(name):
         stop_probe.set()
         extra["api_probe"] = await probe
         extra["ws_trade_resumed_seconds"] = await ws_task
+    if name == "flink_without_redis":
+        docker("start", "redis")
+        stopped_containers.discard("redis")
 
     t0 = t_fault - timedelta(seconds=60)
     t1 = (t_recovered or utcnow()) + timedelta(seconds=60)
@@ -165,13 +178,25 @@ async def run_scenario(name):
     } | extra
 
 
+async def after_repair(t0, t1):
+    """What is still missing once the hourly batch jobs have run: the number a user of the data sees."""
+    print(f"waiting {REPAIR_WAIT_S}s, then running the gap repair and reconcile jobs")
+    await asyncio.sleep(REPAIR_WAIT_S)
+    for job in ("gaps", "reconcile"):
+        subprocess.run([sys.executable, "-m", "src.backfill", job], cwd=ROOT, check=True)
+    gaps = await query("SELECT * FROM chaos_gaps($1, $2)", t0, t1)
+    mismatches = await query("SELECT * FROM chaos_candle_mismatches($1, $2)", t0, t1)
+    return {"from": t0, "to": t1, "gaps_total": sum(r["gaps"] for r in gaps),
+            "candle_mismatches": [dict(r) for r in mismatches]}
+
+
 async def run(names):
     conn = await asyncpg.connect(**POSTGRES_CONNECT_KWARGS)
     try:
         await conn.execute(CHECKS_SQL)
     finally:
         await conn.close()
-    results = []
+    results, started = [], utcnow()
     for name in names:
         try:
             results.append(await run_scenario(name))
@@ -181,18 +206,20 @@ async def run(names):
             for c in list(stopped_containers):
                 docker("start", c)
                 stopped_containers.discard(c)
-    return results
+    return results, await after_repair(started, utcnow())
 
 
-def summarize(results):
-    print("\nscenario      recovered  recovery s  gaps  candle mismatches  send_errors")
+def summarize(results, repaired):
+    print("\nscenario             recovered  recovery s  gaps  candle mismatches  send_errors")
     for r in results:
         rec = "-" if r.get("recovery_seconds") is None else f"{r['recovery_seconds']:.1f}"
-        print(f"{r['name']:<13} {str(r.get('recovered')):<10} {rec:>10}  {r.get('gaps_total', '-'):>4}  "
+        print(f"{r['name']:<20} {str(r.get('recovered')):<10} {rec:>10}  {r.get('gaps_total', '-'):>4}  "
               f"{len(r.get('candle_mismatches', [])):>17}  {r.get('send_errors_delta', '-')}")
         if "api_probe" in r:
             print(f"              API availability {r['api_probe']['availability']}, sources {r['api_probe']['sources']}, "
                   f"WS trades resumed after {r['ws_trade_resumed_seconds']}s")
+    print(f"\nAfter the repair jobs, over the whole run: {repaired['gaps_total']} trades missing, "
+          f"{len(repaired['candle_mismatches'])} wrong candles")
 
 
 def main():
@@ -203,14 +230,15 @@ def main():
     require_stack()
     started = utcnow()
     try:
-        results = asyncio.run(run(args.only or SCENARIOS))
+        results, repaired = asyncio.run(run(args.only or SCENARIOS))
     finally:
         for c in list(stopped_containers):
             print(f"restoring {c}")
             docker("start", c)
-    summarize(results)
+    summarize(results, repaired)
     if not args.no_save:
-        path = write_results("chaos", {"started": started, "conditions": run_conditions(), "scenarios": results})
+        path = write_results("chaos", {"started": started, "conditions": run_conditions(), "scenarios": results,
+                                       "after_repair": repaired})
         print(f"\nWrote {path}")
 
 

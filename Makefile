@@ -73,7 +73,7 @@ e2e: ## Run fixed trades through real Kafka, Flink, Postgres and Redis (run `mak
 load-test: ## Measure REST latency, WebSocket fan-out and freshness (stack must be up)
 	$(PYTHON) -m benchmarks.load_test
 
-chaos-test: ## Break each component; measure recovery, lost trades and wrong candles (stack must be up)
+chaos-test: ## Break each component (about 40 min); measure recovery, lost trades and wrong candles (stack must be up)
 	$(PYTHON) -m benchmarks.chaos_test
 
 ## Batch and analysis
@@ -84,7 +84,7 @@ migrate: ## Apply configs/migrations/ to an existing database (new databases alr
 backfill: ## Load 90 days of Coinbase candles (then only new ones), repair trade gaps and candles
 	$(PYTHON) -m src.backfill all
 
-lake: ## Archive finished days of raw trades to Iceberg, then rebuild yesterday's candles from it to check
+lake: ## Archive finished days of raw trades to Iceberg, then rebuild the newest day's candles from it to check
 	$(DC) --profile lake up -d --wait s3
 	$(PYTHON) -m src.lake archive
 	$(PYTHON) -m src.lake verify
@@ -105,4 +105,5 @@ airflow-setup: ## Create .venv-airflow (separate, because Airflow pins many shar
 	.venv-airflow/bin/pip install --quiet "apache-airflow==$(AIRFLOW_VERSION)" "astronomer-cosmos==1.15.1" --constraint https://raw.githubusercontent.com/apache/airflow/constraints-$(AIRFLOW_VERSION)/constraints-3.12.txt
 
 airflow: ## Run Airflow on :8080; password in airflow/simple_auth_manager_passwords.json.generated
+	$(DC) --profile lake up -d --wait s3
 	$(DB_ENV) export AIRFLOW_HOME=$(CURDIR)/airflow AIRFLOW__CORE__LOAD_EXAMPLES=False; .venv-airflow/bin/airflow standalone
