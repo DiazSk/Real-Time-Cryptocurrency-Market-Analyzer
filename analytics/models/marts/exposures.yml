@@ -1,8 +1,8 @@
 version: 2
 
 exposures:
-  - name: sub_project_4_analysis
-    label: Written market analysis (sub-project 4)
+  - name: market_analysis
+    label: Written market analysis
     type: analysis
     maturity: low
     description: Charts and write-up answering volatility clustering, intraday/weekday seasonality and alert precision.

@@ -57,6 +57,10 @@ class Trade(BaseModel):
     event_time: AwareDatetime
     ingest_time: AwareDatetime
 
+    @field_serializer("price", "size")
+    def _plain_decimal(self, d: Decimal) -> str:
+        return format(d, "f")  # str(Decimal) would write tiny sizes as 1.1E-7
+
     @field_serializer("event_time", "ingest_time")
     def _utc_z(self, dt: datetime) -> str:
         # Flink's Jackson Instant parser (Java 11 ISO_INSTANT) wants a trailing Z, not +00:00.

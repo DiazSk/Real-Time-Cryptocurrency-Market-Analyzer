@@ -18,8 +18,8 @@ import org.apache.flink.util.Collector;
  * <p>Rules: no alerts until 30 returns are seen, candles with fewer than 5 trades are not
  * scored, and only adjacent minutes are compared (after a quiet minute the detector
  * re-anchors instead of scoring a multi-minute move). The return is folded into the
- * history after scoring, so an outlier cannot mask itself. Thresholds stay constants
- * until sub-project 4 evaluates them.
+ * history after scoring, so an outlier cannot mask itself. Thresholds are
+ * constants; analysis/README.md (question 3) evaluates them.
  */
 public class ZScoreAnomalyDetector extends KeyedProcessFunction<String, Candle, PriceAlert> {
 

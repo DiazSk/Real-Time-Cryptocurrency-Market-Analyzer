@@ -1,4 +1,4 @@
--- Sub-project 3: analytics layer. Idempotent: `make migrate` on existing volumes, and mounted
+-- Analytics layer. Idempotent: `make migrate` on existing volumes, and mounted
 -- as docker-entrypoint-initdb.d/zz-analytics.sql so fresh volumes run it after init-db.sql.
 
 -- Official Coinbase 1-minute candles, kept apart from the pipeline's own price_aggregates_1m
