@@ -5,10 +5,11 @@ Used by the frontend to populate the symbol picker and a "trending tokens"
 panel without each component needing to know the full supported-symbol list.
 """
 
+import asyncpg
 from fastapi import APIRouter, Depends, Query, Request
+
 from ..database import get_db
 from ..registry import symbols_of
-import asyncpg
 
 router = APIRouter(tags=["Symbols"])
 

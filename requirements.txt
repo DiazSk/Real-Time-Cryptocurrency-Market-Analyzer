@@ -6,8 +6,9 @@ asyncpg==0.30.0                  # Symbol registry reads (shared with the API)
 redis==5.2.1
 psycopg2-binary==2.9.13           # lite-mode consumer's sync Postgres driver (Python 3.12 wheels)
 
-python-dotenv==1.0.1
+python-dotenv==1.2.1
 
 pytest==8.3.4
 pytest-mock==3.14.0
+ruff==0.17.8                     # lint (CI runs `ruff check`)
 httpx==0.27.2                    # FastAPI TestClient transport

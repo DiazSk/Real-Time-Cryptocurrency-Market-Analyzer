@@ -104,7 +104,7 @@ def test_repair_refreshes_the_continuous_aggregates_over_the_repaired_range():
     api, _ = api_with_pages({103: ([trade(102, 5)], 102), 102: ([trade(101, 7), trade(100)], 100)})
     conn = FakeConn(gaps=[(1, "BTC", "BTC-USD", 100, 103)])
     repair_gaps(conn, api)
-    refreshes = [(sql, params, auto) for (kind, sql, params), auto in zip(conn.calls, conn.autocommit_during_calls)
+    refreshes = [(sql, params, auto) for (kind, sql, params), auto in zip(conn.calls, conn.autocommit_during_calls, strict=True)
                  if "refresh_continuous_aggregate" in sql]
     minute = datetime(2026, 9, 27, 7, 50, tzinfo=timezone.utc)
     assert [sql.split("'")[1] for sql, _, _ in refreshes] == ["candles_5m", "candles_15m", "candles_1h"]

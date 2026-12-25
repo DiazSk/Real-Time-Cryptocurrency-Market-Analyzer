@@ -2,9 +2,10 @@
 HTTP middleware: performance telemetry and request tracing.
 """
 
+import logging
 import time
 import uuid
-import logging
+
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 

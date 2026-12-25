@@ -1,0 +1,7 @@
+target-version = "py312"
+line-length = 120
+extend-exclude = ["analytics/dbt_packages", "graft", "graphify-out", "*.ipynb"]
+
+[lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501", "B008"]  # long SQL/log lines; FastAPI's Depends()/Query() defaults

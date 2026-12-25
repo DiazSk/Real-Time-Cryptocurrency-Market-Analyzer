@@ -19,14 +19,16 @@ Client -> server: {type: "ping"} for liveness checks. All other client frames
 are tolerated but ignored.
 """
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from ..registry import symbols_of
-from ..pubsub import pubsub_dispatcher
+import asyncio
 import json
 import logging
-import asyncio
 from datetime import datetime, timezone
 from typing import Set
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from ..pubsub import pubsub_dispatcher
+from ..registry import symbols_of
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +256,7 @@ async def websocket_prices(websocket: WebSocket, symbol: str):
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                         "connections": manager.total_connections
                     })
-                except:
+                except Exception:
                     break  # Connection closed
             
     except WebSocketDisconnect:

@@ -6,14 +6,16 @@ to prevent connection leaks under concurrent async load.  Dependency functions p
 connections from app.state so they are never re-initialised per request.
 """
 
-import asyncpg
-import redis.asyncio as aioredis
 import logging
 from contextlib import asynccontextmanager
+
+import asyncpg
+import redis.asyncio as aioredis
 from fastapi import FastAPI, Request
+
+from ..symbols import fetch_symbols
 from .config import settings
 from .pubsub import pubsub_dispatcher
-from ..symbols import fetch_symbols
 
 logger = logging.getLogger(__name__)
 

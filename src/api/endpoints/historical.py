@@ -5,14 +5,16 @@ Uses asyncpg natively so queries do not block the ASGI event loop.
 Per-request timing is handled by TimingMiddleware, not inline here.
 """
 
-from fastapi import APIRouter, HTTPException, Depends, Query, Response, Request
-from ..models import HistoricalPriceResponse, ErrorResponse
-from ..database import get_db
-from ..registry import require_symbol, symbols_of
-from typing import List, Optional
-from datetime import datetime, timedelta, timezone
-import asyncpg
 import logging
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
+
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+
+from ..database import get_db
+from ..models import ErrorResponse, HistoricalPriceResponse
+from ..registry import require_symbol, symbols_of
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +166,7 @@ async def get_historical_prices(
         raise
     except Exception as e:
         logger.error("Database error for %s: %s", symbol, e)
-        raise HTTPException(status_code=500, detail=f"Database query failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Database query failed") from e
 
 
 @router.get(
@@ -224,7 +226,7 @@ async def get_price_stats(
         raise
     except Exception as e:
         logger.error("Stats query error: %s", e)
-        raise HTTPException(status_code=500, detail=f"Failed to compute statistics: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to compute statistics") from e
 
 
 @router.get(
@@ -283,4 +285,4 @@ async def get_latest_historical(
         raise
     except Exception as e:
         logger.error("Database error for %s: %s", symbol, e)
-        raise HTTPException(status_code=500, detail=f"Database query failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Database query failed") from e

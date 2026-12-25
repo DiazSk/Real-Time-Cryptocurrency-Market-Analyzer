@@ -30,7 +30,7 @@ endif
 # Fallback if venv doesn't exist
 PYTHON_CMD = $(shell if [ -f "$(PYTHON)" ]; then echo "$(PYTHON)"; else echo "python"; fi)
 
-.PHONY: help setup setup-api setup-all start start-lite stop status health logs build-flink deploy-flink deploy-flink-fresh stop-flink topics producer consumer api test load-test chaos-test migrate backfill dbt dbt-docs airflow-setup airflow analysis clean
+.PHONY: help setup setup-api setup-all start start-lite stop status health logs build-flink deploy-flink deploy-flink-fresh stop-flink topics producer consumer api test lint load-test chaos-test migrate backfill dbt dbt-docs airflow-setup airflow analysis clean
 
 help: ## Show this help message
 	@echo ""
@@ -67,8 +67,10 @@ setup: ## Create venv and install base dependencies
 setup-api: setup ## Install API dependencies (FastAPI, uvicorn)
 	$(PIP) install -r requirements-api.txt
 
-setup-all: setup ## Install all dependencies
-	$(PIP) install -r requirements-api.txt
+setup-all: ## Create venv and install everything (pipeline, API, dbt, analysis)
+	python3.12 -m venv venv
+	$(PIP) install --upgrade pip
+	$(PIP) install -r requirements.txt -r requirements-api.txt -r requirements-analytics.txt -r requirements-analysis.txt
 
 # ============================================
 # Docker Commands
@@ -142,9 +144,12 @@ api: ## Run the FastAPI Backend
 	@echo "API Docs: http://localhost:8000/docs"
 	$(PYTHON) -m uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --reload
 
-test: ## Run Python and Flink unit tests
+test: lint ## Run the linter, Python and Flink unit tests
 	PYTHONPATH=. $(PYTHON) -m pytest -q
 	cd src/flink_jobs && mvn -q test
+
+lint: ## Lint the Python code
+	$(PYTHON) -m ruff check .
 
 migrate: ## Apply configs/migrations/*.sql to the running postgres container (idempotent)
 	docker exec -i postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -q' < configs/migrations/001_analytics.sql

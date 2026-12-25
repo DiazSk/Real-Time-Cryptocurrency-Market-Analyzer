@@ -2,17 +2,18 @@
 FastAPI application entry point for the Crypto Market Analyzer API.
 """
 
+import logging
+import sys
+from datetime import datetime, timezone
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from datetime import datetime, timezone
-import logging
-import sys
 
 from .config import settings
 from .database import lifespan
+from .endpoints import alerts, historical, latest, symbols, trades, websocket
 from .middleware import PerformanceLoggingMiddleware, RequestTracingMiddleware
-from .endpoints import latest, historical, websocket, alerts, symbols, trades
 
 logging.basicConfig(
     level=logging.INFO,
@@ -89,7 +90,7 @@ async def general_exception_handler(request: Request, exc: Exception):
         status_code=500,
         content={
             "error": "Internal server error",
-            "detail": str(exc),
+            "detail": "See the API log for this request.",
             "timestamp": datetime.now(timezone.utc).isoformat()
         }
     )

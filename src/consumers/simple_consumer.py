@@ -52,8 +52,8 @@ from typing import Optional
 
 import psycopg2
 import redis as redis_lib
-from kafka import KafkaConsumer
 from dotenv import load_dotenv
+from kafka import KafkaConsumer
 from pydantic import ValidationError
 
 from src.candle_sql import CANDLE_UPSERT_FROM_RAW_SQL as _CANDLE_UPSERT_FROM_RAW_SQL

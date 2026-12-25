@@ -5,12 +5,14 @@ Endpoint: GET /api/v1/alerts/{symbol}
 Returns: Recent price anomaly alerts from PostgreSQL
 """
 
-from fastapi import APIRouter, HTTPException, Depends, Query, Response, Request
+import logging
+from datetime import datetime, timedelta, timezone
+
+import asyncpg
+from fastapi import APIRouter, Depends, Query, Request, Response
+
 from ..database import get_db
 from ..registry import require_symbol, symbols_of
-from datetime import datetime, timedelta, timezone
-import asyncpg
-import logging
 
 logger = logging.getLogger(__name__)
 
