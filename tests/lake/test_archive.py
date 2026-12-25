@@ -7,7 +7,7 @@ import pyarrow as pa
 import pytest
 from pyiceberg.catalog.sql import SqlCatalog
 
-from src.lake.archive import ARROW_SCHEMA, rows_on, trades_table, write_day
+from src.lake.archive import ARROW_SCHEMA, newest_day, rows_on, trades_table, write_day
 
 DAY = date(2026, 12, 20)
 
@@ -31,6 +31,13 @@ def test_rerunning_a_day_changes_nothing(table):
     snapshot = table.current_snapshot().snapshot_id
     assert not write_day(table, DAY, trades(5))
     assert table.current_snapshot().snapshot_id == snapshot
+
+
+def test_newest_day(table):
+    assert newest_day(table) is None
+    write_day(table, DAY, trades(1))
+    write_day(table, DAY - timedelta(days=3), trades(1, DAY - timedelta(days=3)))
+    assert newest_day(table) == DAY
 
 
 def test_a_repaired_day_is_replaced_and_its_neighbours_are_kept(table):

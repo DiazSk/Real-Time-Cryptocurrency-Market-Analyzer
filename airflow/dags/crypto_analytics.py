@@ -1,6 +1,9 @@
-"""Hourly analytics refresh: Coinbase candle backfill -> trade-gap repair -> dbt build.
+"""Hourly batch run: load official candles, repair the stream's data, then dbt and the Iceberg archive.
 
-The backfill steps run the project's own venv (venv/bin/python), and Cosmos calls the project's
+Freshness is checked beside dbt, not in front of it: a stalled stream should show up as a failed
+task without also stopping the models that only need Coinbase's official candles.
+
+The Python steps run the project's own venv (venv/bin/python), and Cosmos calls the project's
 dbt (venv/bin/dbt), so this Airflow venv only needs Airflow and Cosmos. Cosmos renders every dbt
 model as its own run task followed by its tests, so a failing test points at the model that broke.
 """
@@ -15,6 +18,7 @@ from cosmos.constants import TestBehavior
 
 REPO = Path(__file__).resolve().parents[2]
 PYTHON = REPO / "venv" / "bin" / "python"
+DBT = REPO / "venv" / "bin" / "dbt"
 DBT_PROJECT = REPO / "analytics"
 
 with DAG(
@@ -27,13 +31,17 @@ with DAG(
     tags=["analytics", "dbt"],
     doc_md=__doc__,
 ):
-    backfill_candles = BashOperator(
-        task_id="backfill_candles",
-        bash_command=f"cd {REPO} && {PYTHON} -m src.backfill candles",
-    )
-    repair_trade_gaps = BashOperator(
-        task_id="repair_trade_gaps",
-        bash_command=f"cd {REPO} && {PYTHON} -m src.backfill gaps",
+    def python_step(task_id, module):
+        return BashOperator(task_id=task_id, bash_command=f"cd {REPO} && {PYTHON} -m {module}")
+
+    backfill_candles = python_step("backfill_candles", "src.backfill candles")
+    repair_trade_gaps = python_step("repair_trade_gaps", "src.backfill gaps")
+    reconcile_candles = python_step("reconcile_candles", "src.backfill reconcile")
+    archive_trades = python_step("archive_trades", "src.lake archive")
+    verify_archive = python_step("verify_archive", "src.lake verify")
+    check_freshness = BashOperator(
+        task_id="check_source_freshness",
+        bash_command=f"cd {DBT_PROJECT} && {DBT} source freshness --profiles-dir .",
     )
     dbt = DbtTaskGroup(
         group_id="dbt",
@@ -43,8 +51,12 @@ with DAG(
             target_name="dev",
             profiles_yml_filepath=DBT_PROJECT / "profiles.yml",
         ),
-        execution_config=ExecutionConfig(dbt_executable_path=str(REPO / "venv" / "bin" / "dbt")),
-        render_config=RenderConfig(test_behavior=TestBehavior.AFTER_EACH),
+        execution_config=ExecutionConfig(dbt_executable_path=str(DBT)),
+        render_config=RenderConfig(
+            test_behavior=TestBehavior.AFTER_EACH,
+            should_detach_multiple_parents_tests=True,  # a test on two models waits for both
+        ),
     )
 
-    backfill_candles >> repair_trade_gaps >> dbt
+    backfill_candles >> repair_trade_gaps >> reconcile_candles >> [dbt, check_freshness, archive_trades]
+    archive_trades >> verify_archive

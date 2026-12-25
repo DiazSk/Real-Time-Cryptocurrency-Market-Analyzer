@@ -72,6 +72,12 @@ def rows_on(table: Table, day: date) -> int:
     return table.scan(row_filter=on_day(day)).count()
 
 
+def newest_day(table: Table) -> date | None:
+    if table.current_snapshot() is None:
+        return None
+    return max((p["partition"]["day"] for p in table.inspect.partitions().to_pylist()), default=None)
+
+
 def write_day(table: Table, day: date, trades: pa.Table) -> bool:
     """Replace the day in one snapshot, unless the lake already holds at least as many of its trades."""
     archived = rows_on(table, day)
