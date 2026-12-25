@@ -12,10 +12,11 @@ import org.apache.flink.util.Collector;
 /**
  * Drops trades whose trade_id is not newer than the last one seen for the symbol.
  *
- * <p>Coinbase trade_ids are contiguous per product and the producer keeps per-partition order
- * (one in-flight request), so a Kafka retry duplicate always arrives right after its original.
- * One Long of keyed state is enough to remove it, and it is checkpointed with the source offsets,
- * so the guarantee survives restarts.
+ * <p>Coinbase trade_ids are contiguous per product and the idempotent producer keeps per-partition
+ * order, so a trade with an id we have passed is a repeat (a reconnect or a replay). One Long of
+ * keyed state is enough to remove it, and it is checkpointed with the source offsets, so the
+ * guarantee survives restarts. Should an older id ever be new, it leaves a gap in raw_trades'
+ * contiguous ids, which src/backfill/trade_gaps.py finds and fills.
  */
 public class DedupByTradeId extends KeyedProcessFunction<String, Trade, Trade> {
 
