@@ -1,14 +1,11 @@
-"""Shared plumbing for the benchmark scripts: DB access, API launch, results files."""
+"""Shared plumbing for the benchmark scripts: DB access, stack check, results files."""
 
 import json
 import os
 import platform
 import resource
-import socket
 import subprocess
 import sys
-import time
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,50 +34,22 @@ async def query(sql, *args):
 
 
 def raise_fd_limit():
-    """400 WebSocket clients need more than macOS's default 256 open files (inherited by the API we launch)."""
+    """400 WebSocket clients need more than macOS's default 256 open files."""
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     target = 4096 if hard == resource.RLIM_INFINITY else min(4096, hard)
     if soft < target:
         resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
 
 
-def _port_in_use(port):
-    with socket.socket() as s:
-        return s.connect_ex(("127.0.0.1", port)) == 0
-
-
-@contextmanager
-def api_server(reuse):
-    """Yield with a healthy API on :8000.
-
-    reuse=True accepts an API that is already running (chaos test).
-    reuse=False insists on launching a fresh single-process API without --reload (load test).
-    """
-    if _port_in_use(8000):
-        if reuse:
-            yield
-            return
-        sys.exit("Port 8000 is in use (probably `make api`, which runs with --reload). Stop it and rerun.")
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "src.api.main:app", "--port", "8000", "--log-level", "warning"],
-        cwd=ROOT,
-    )
+def require_stack():
+    """Exit unless the API answers on :8000 and `postgres` is this project's container, not another database."""
+    port = subprocess.run(["docker", "port", "postgres", "5432"], capture_output=True, text=True).stdout
     try:
-        for _ in range(60):
-            if proc.poll() is not None:
-                sys.exit("The API exited during startup; run `make api` to see why.")
-            try:
-                if httpx.get(f"{API_URL}/health", timeout=1).is_success:
-                    break
-            except httpx.HTTPError:
-                pass
-            time.sleep(0.5)
-        else:
-            sys.exit("The API did not become healthy within 30 s.")
-        yield
-    finally:
-        proc.terminate()
-        proc.wait(10)
+        healthy = httpx.get(f"{API_URL}/health", timeout=5).is_success
+    except httpx.HTTPError:
+        healthy = False
+    if ":5433" not in port or not healthy:
+        sys.exit("The local stack isn't up and healthy; run `make start` first.")
 
 
 def run_conditions():

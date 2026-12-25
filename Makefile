@@ -1,227 +1,92 @@
-# Real-Time Cryptocurrency Market Analyzer - Make Command Center
-# Cross-platform commands for Docker services and application management
-#
-# Usage:
-#   make help           - Show available commands
-#   make start          - Start full mode (8GB+ RAM required)
-#   make producer       - Run the producer
-#   make api            - Run the API
+# `make help` lists every target. Running the pipeline needs only Docker; the batch and analysis
+# targets also need the Python environment from `make setup`.
 
-# Variables
-DC = docker-compose
-FLINK_JM = flink-jobmanager
-FLINK_TM = flink-taskmanager
-JAR_PATH = src/flink_jobs/target/crypto-analyzer-flink-1.0.0.jar
-DOCKER_JAR_PATH = /opt/flink/crypto-analyzer-flink-1.0.0.jar
+DC      = docker compose
+PYTHON  = venv/bin/python
+DB_ENV  = set -a; [ -f .env ] && . ./.env; set +a;
 
-# Cross-platform Python detection
-ifeq ($(OS),Windows_NT)
-    VENV_BIN = venv/Scripts
-    PYTHON = $(VENV_BIN)/python.exe
-    PIP = $(VENV_BIN)/pip.exe
-    RM = del /Q /S
-else
-    VENV_BIN = venv/bin
-    PYTHON = $(VENV_BIN)/python
-    PIP = $(VENV_BIN)/pip
-    RM = rm -rf
-endif
+.DEFAULT_GOAL := help
+.PHONY: help start start-lite tools stop status logs destroy deploy-flink reset-flink setup lint test load-test chaos-test migrate backfill dbt dbt-docs analysis airflow-setup airflow
 
-# Fallback if venv doesn't exist
-PYTHON_CMD = $(shell if [ -f "$(PYTHON)" ]; then echo "$(PYTHON)"; else echo "python"; fi)
+help: ## Show this help
+	@awk 'BEGIN {FS = ":.*?## "} /^## / {printf "\n\033[1m%s\033[0m\n", substr($$0, 4)} /^[a-z-]+:.*?## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-.PHONY: help setup setup-api setup-all start start-lite stop status health logs build-flink deploy-flink deploy-flink-fresh stop-flink topics producer consumer api test lint load-test chaos-test migrate backfill dbt dbt-docs airflow-setup airflow analysis clean
+## Pipeline (Docker only)
 
-help: ## Show this help message
-	@echo ""
-	@echo "Real-Time Cryptocurrency Market Analyzer"
-	@echo "========================================="
-	@echo ""
-	@echo "Usage: make [target]"
-	@echo ""
-	@echo "Setup Commands:"
-	@grep -E '^setup[a-zA-Z_-]*:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
-	@echo ""
-	@echo "Docker Commands:"
-	@grep -E '^(start|start-lite|stop|status|health|logs)[a-zA-Z_-]*:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
-	@echo ""
-	@echo "Application Commands:"
-	@grep -E '^(topics|producer|consumer|api|test):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
-	@echo ""
-	@echo "Flink Commands:"
-	@grep -E '^(build-flink|deploy-flink|deploy-flink-fresh|stop-flink):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
-	@echo ""
-	@echo "Maintenance Commands:"
-	@grep -E '^clean:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
-	@echo ""
+start: ## Build and start everything: Kafka, Flink, TimescaleDB, Redis, producer, API, UI
+	$(DC) --profile flink up -d --build --wait
 
-# ============================================
-# Setup Commands
-# ============================================
+start-lite: ## The same, with one Python consumer in place of the Flink cluster
+	$(DC) --profile lite up -d --build --wait
 
-setup: ## Create venv and install base dependencies
+tools: ## Add Kafka UI (:8081) and pgAdmin (:5050)
+	$(DC) --profile tools up -d --wait kafka-ui pgadmin
+
+stop: ## Stop everything; data is kept
+	$(DC) --profile '*' down
+
+status: ## Show every container
+	$(DC) --profile '*' ps -a
+
+logs: ## Follow all logs (one service: docker compose logs -f producer)
+	$(DC) --profile '*' logs -f --tail 50
+
+destroy: ## Stop everything and DELETE all stored data (asks first)
+	@printf 'This permanently deletes every stored trade and candle. Type "yes" to continue: '; read a; [ "$$a" = yes ]
+	$(DC) --profile '*' down --volumes
+
+deploy-flink: ## Deploy a changed Flink job: rebuild, take a savepoint, resume from it
+	$(DC) --profile flink build jobmanager
+	docker exec flink-jobmanager sh -c 'flink stop --savepointPath file:///opt/flink/data/savepoints $$(flink list -r 2>/dev/null | grep -oE "[0-9a-f]{32}")'
+	$(DC) --profile flink up -d --wait jobmanager taskmanager
+
+reset-flink: ## Restart the Flink job without its saved state, after an incompatible state change
+	$(DC) --profile flink stop jobmanager taskmanager
+	$(DC) --profile flink run --rm --no-deps --entrypoint touch jobmanager /opt/flink/data/ignore-older-state
+	$(DC) --profile flink up -d --wait jobmanager taskmanager
+
+## Development
+
+setup: ## Create venv/ with everything: pipeline, API, dbt, analysis, tests
 	python3.12 -m venv venv
-	$(PIP) install --upgrade pip
-	$(PIP) install -r requirements.txt
-
-setup-api: setup ## Install API dependencies (FastAPI, uvicorn)
-	$(PIP) install -r requirements-api.txt
-
-setup-all: ## Create venv and install everything (pipeline, API, dbt, analysis)
-	python3.12 -m venv venv
-	$(PIP) install --upgrade pip
-	$(PIP) install -r requirements.txt -r requirements-api.txt -r requirements-analytics.txt -r requirements-analysis.txt
-
-# ============================================
-# Docker Commands
-# ============================================
-
-start: ## Start Docker services (full mode - 8GB+ RAM required)
-	@echo "Starting Full Mode (requires 8GB+ RAM)..."
-	$(DC) up -d
-	@echo ""
-	@echo "Waiting for services to be healthy..."
-	$(PYTHON_CMD) scripts/wait_for_services.py all --retries 60 --interval 5
-	@echo ""
-	@echo "Services started! Next steps:"
-	@echo "  make producer    - Start data ingestion"
-	@echo "  make api         - Start REST/WebSocket API"
-
-start-lite: ## Start lite mode (no Flink — Kafka/Postgres/Redis/frontend only, 8GB RAM not required)
-	@echo "Starting Lite Mode (no Flink)..."
-	$(DC) -f docker-compose-lite.yml up -d
-	@echo ""
-	@echo "Waiting for services to be healthy..."
-	$(PYTHON_CMD) scripts/wait_for_services.py all --retries 60 --interval 5
-	@echo ""
-	@echo "Services started! Next steps:"
-	@echo "  make producer    - Start data ingestion"
-	@echo "  make consumer    - Start the lite-mode OHLCV consumer (replaces Flink)"
-	@echo "  make api         - Start REST/WebSocket API"
-
-stop: ## Stop all Docker containers
-	$(DC) down
-
-status: ## Show status of all services
-	@echo "Docker Compose Status:"
-	@echo "======================"
-	$(DC) ps
-	@echo ""
-	@echo "Container Health:"
-	@echo "================="
-	@docker ps --format "table {{.Names}}\t{{.Status}}" 2>/dev/null || echo "Docker not running"
-
-health: ## Check health of all services
-	$(PYTHON_CMD) scripts/wait_for_services.py all --retries 10 --interval 2
-
-logs: ## View Flink TaskManager logs
-	docker logs -f $(FLINK_TM)
-
-logs-all: ## View all container logs
-	$(DC) logs -f
-
-logs-kafka: ## View Kafka logs
-	docker logs -f kafka
-
-# ============================================
-# Application Commands
-# ============================================
-
-topics: ## Create Kafka topics (idempotent)
-	docker exec kafka kafka-topics --bootstrap-server localhost:9092 \
-		--create --if-not-exists --topic crypto-trades --partitions 4 --replication-factor 1
-
-producer: topics ## Run the Coinbase trade producer
-	@echo "Starting Coinbase trade producer..."
-	PYTHONPATH=. $(PYTHON) -m src.producers.coinbase_trades_producer
-
-consumer: topics ## Run the lite-mode OHLCV consumer (no-Flink replacement)
-	@echo "Starting lite-mode consumer..."
-	PYTHONPATH=. $(PYTHON) -m src.consumers.simple_consumer
-
-api: ## Run the FastAPI Backend
-	@echo "Starting FastAPI Server..."
-	@echo "API Docs: http://localhost:8000/docs"
-	$(PYTHON) -m uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --reload
-
-test: lint ## Run the linter, Python and Flink unit tests
-	PYTHONPATH=. $(PYTHON) -m pytest -q
-	cd src/flink_jobs && mvn -q test
+	venv/bin/pip install --upgrade pip
+	venv/bin/pip install -r requirements.txt -r requirements-api.txt -r requirements-analytics.txt -r requirements-analysis.txt -r requirements-dev.txt
 
 lint: ## Lint the Python code
 	$(PYTHON) -m ruff check .
 
-migrate: ## Apply configs/migrations/*.sql to the running postgres container (idempotent)
+test: lint ## Lint, then run the Python and Flink unit tests
+	$(PYTHON) -m pytest -q
+	cd src/flink_jobs && mvn -q test
+
+load-test: ## Measure REST latency, WebSocket fan-out and freshness (stack must be up)
+	$(PYTHON) -m benchmarks.load_test
+
+chaos-test: ## Break each component; measure recovery, lost trades and wrong candles (stack must be up)
+	$(PYTHON) -m benchmarks.chaos_test
+
+## Batch and analysis
+
+migrate: ## Apply configs/migrations/ to an existing database (new databases already have it)
 	docker exec -i postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -q' < configs/migrations/001_analytics.sql
 
-backfill: ## Load 90 days of Coinbase 1-minute candles (then incremental) and repair trade gaps
-	$(PYTHON_CMD) -m src.backfill all
+backfill: ## Load 90 days of Coinbase candles (then only new ones), repair trade gaps and candles
+	$(PYTHON) -m src.backfill all
 
-dbt: ## Build and test every dbt model (analytics/), reading DB settings from .env
-	set -a; . ./.env; set +a; cd analytics && ../$(VENV_BIN)/dbt deps --quiet && ../$(VENV_BIN)/dbt build
+dbt: ## Build and test every dbt model
+	$(DB_ENV) cd analytics && ../venv/bin/dbt deps --quiet && ../venv/bin/dbt build
 
-dbt-docs: ## Generate and serve the dbt docs + lineage graph on :8088
-	set -a; . ./.env; set +a; cd analytics && ../$(VENV_BIN)/dbt docs generate && ../$(VENV_BIN)/dbt docs serve --port 8088
+dbt-docs: ## Serve the dbt docs and lineage graph on :8088
+	$(DB_ENV) cd analytics && ../venv/bin/dbt docs generate && ../venv/bin/dbt docs serve --port 8088
 
-analysis: dbt ## Rebuild the marts, then re-execute analysis/market_analysis.ipynb in place (charts + findings)
-	$(VENV_BIN)/jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=900 analysis/market_analysis.ipynb
+analysis: dbt ## Rebuild the marts, then re-run analysis/market_analysis.ipynb in place
+	venv/bin/jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=900 analysis/market_analysis.ipynb
 
 AIRFLOW_VERSION = 3.3.2
-AIRFLOW_CONSTRAINTS = https://raw.githubusercontent.com/apache/airflow/constraints-$(AIRFLOW_VERSION)/constraints-3.12.txt
 
-airflow-setup: ## Create .venv-airflow with Airflow + Cosmos (kept apart: Airflow pins many shared deps)
+airflow-setup: ## Create .venv-airflow (separate, because Airflow pins many shared packages)
 	python3.12 -m venv .venv-airflow
-	.venv-airflow/bin/pip install --quiet "apache-airflow==$(AIRFLOW_VERSION)" "astronomer-cosmos==1.15.1" --constraint $(AIRFLOW_CONSTRAINTS)
+	.venv-airflow/bin/pip install --quiet "apache-airflow==$(AIRFLOW_VERSION)" "astronomer-cosmos==1.15.1" --constraint https://raw.githubusercontent.com/apache/airflow/constraints-$(AIRFLOW_VERSION)/constraints-3.12.txt
 
-airflow: ## Run Airflow standalone (UI :8080); login password is in airflow/simple_auth_manager_passwords.json.generated
-	set -a; . ./.env; set +a; export AIRFLOW_HOME=$(CURDIR)/airflow AIRFLOW__CORE__LOAD_EXAMPLES=False; .venv-airflow/bin/airflow standalone
-
-load-test: ## Benchmark REST latency, WebSocket fan-out and freshness (full stack up; nothing on :8000)
-	$(PYTHON_CMD) -m benchmarks.load_test
-
-chaos-test: ## Inject 5 failures and measure recovery, lost trades and candle consistency (full stack up)
-	$(PYTHON_CMD) -m benchmarks.chaos_test
-
-# ============================================
-# Flink Commands
-# ============================================
-
-build-flink: ## Compile the Flink Java Job (requires Maven + Java 11/17)
-	cd src/flink_jobs && mvn clean package -DskipTests
-
-deploy-flink: ## Build and Submit the Flink Job (stop-with-savepoint + resume if one is running)
-	@echo "Copying JAR to JobManager..."
-	docker cp $(JAR_PATH) $(FLINK_JM):/opt/flink/
-	FLINK_JM=$(FLINK_JM) DOCKER_JAR_PATH=$(DOCKER_JAR_PATH) bash scripts/deploy_flink.sh
-
-deploy-flink-fresh: ## Build and Submit the Flink Job (stateless cancel + run; state is discarded)
-	@echo "Copying JAR to JobManager..."
-	docker cp $(JAR_PATH) $(FLINK_JM):/opt/flink/
-	FLINK_JM=$(FLINK_JM) DOCKER_JAR_PATH=$(DOCKER_JAR_PATH) bash scripts/deploy_flink.sh --fresh
-
-stop-flink: ## Cancel any running Flink jobs
-	@JOB_ID=$$(docker exec $(FLINK_JM) flink list | grep 'RUNNING' | awk '{print $$4}'); \
-	if [ ! -z "$$JOB_ID" ]; then \
-		echo "Cancelling job: $$JOB_ID"; \
-		docker exec $(FLINK_JM) flink cancel $$JOB_ID; \
-	else \
-		echo "No running jobs found."; \
-	fi
-
-# ============================================
-# Maintenance Commands
-# ============================================
-
-clean: ## Remove containers, volumes, and build artifacts
-	$(DC) down -v
-	$(RM) src/flink_jobs/target 2>/dev/null || true
-	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-
-# ============================================
-# Aliases for convenience
-# ============================================
-up: start
-down: stop
-ps: status
-run-producer: producer
-run-api: api
+airflow: ## Run Airflow on :8080; password in airflow/simple_auth_manager_passwords.json.generated
+	$(DB_ENV) export AIRFLOW_HOME=$(CURDIR)/airflow AIRFLOW__CORE__LOAD_EXAMPLES=False; .venv-airflow/bin/airflow standalone

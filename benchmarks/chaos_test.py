@@ -1,15 +1,12 @@
 """Chaos test: inject 5 failures and measure recovery time, lost trades and candle consistency.
 
-Run with `make chaos-test` against the full local stack (Flink job deployed, producer running).
+Run with `make chaos-test` against the stack started by `make start`.
 """
 
 import argparse
 import asyncio
 import json
-import os
-import signal
 import subprocess
-import sys
 import time
 from collections import Counter
 from datetime import timedelta
@@ -19,20 +16,15 @@ import httpx
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from benchmarks.common import API_URL, ROOT, WS_URL, api_server, query, run_conditions, utcnow, write_results
+from benchmarks.common import API_URL, ROOT, WS_URL, query, require_stack, run_conditions, utcnow, write_results
 from benchmarks.stats import parse_send_errors, send_errors_delta
 from src.config import POSTGRES_CONNECT_KWARGS
 
 SCENARIOS = ["taskmanager", "kafka", "postgres", "redis", "producer"]
-PRODUCER = "src.producers.coinbase_trades_producer"
-# Anchored so editors, pagers or tests that mention the file path never match (they would get SIGKILLed).
-PRODUCER_PGREP = r"(^|/)[Pp]ython[0-9.]* -m src\.producers\.coinbase_trades_producer( |$)"
-PRODUCER_LOG = ROOT / "logs" / "producer.log"
 BASELINE_S, OUTAGE_S, RECOVERY_TIMEOUT_S, SETTLE_S = 60, 30, 300, 60 + 70
 CHECKS_SQL = (ROOT / "benchmarks" / "checks.sql").read_text()
 
 stopped_containers = set()  # restarted on exit, even after Ctrl-C
-producer_killed = False
 
 
 def docker(*args):
@@ -45,45 +37,9 @@ def stop_container(name):
     docker("stop", name)
 
 
-def assert_local_stack():
-    out = subprocess.run(["docker", "port", "postgres", "5432"], capture_output=True, text=True).stdout
-    if ":5433" not in out:
-        sys.exit("Refusing to run: the `postgres` container is not the local compose stack on host port 5433.")
-
-
 def send_errors_now():
-    return parse_send_errors(PRODUCER_LOG.read_text(errors="replace")) if PRODUCER_LOG.exists() else None
-
-
-def producer_pids():
-    out = subprocess.run(["pgrep", "-f", PRODUCER_PGREP], capture_output=True, text=True).stdout.split()
-    return [int(p) for p in out if int(p) != os.getpid()]
-
-
-def start_producer():
-    PRODUCER_LOG.parent.mkdir(exist_ok=True)
-    log = open(PRODUCER_LOG, "a")
-    subprocess.Popen([sys.executable, "-m", PRODUCER], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                     start_new_session=True)  # outlives this script, like start_pipeline.sh
-
-
-def restart_producer():
-    global producer_killed
-    pids = producer_pids()
-    if not pids:
-        raise RuntimeError("producer is not running; start it with scripts/start_pipeline.sh")
-    for pid in pids:
-        os.kill(pid, signal.SIGTERM)
-    producer_killed = True
-    for _ in range(20):
-        if not producer_pids():
-            break
-        time.sleep(0.5)
-    else:
-        for pid in producer_pids():
-            os.kill(pid, signal.SIGKILL)
-    start_producer()
-    producer_killed = False
+    out = subprocess.run(["docker", "logs", "--tail", "500", "producer"], capture_output=True, text=True)
+    return parse_send_errors(out.stdout + out.stderr)
 
 
 def flink_running():
@@ -176,7 +132,8 @@ async def run_scenario(name):
         cleared.set()
         outage = OUTAGE_S  # probe and WS tasks keep running; collected after the settle below
     elif name == "producer":
-        restart_producer()
+        docker("kill", "producer")  # SIGKILL: no chance to flush what it had buffered
+        docker("start", "producer")
     t_cleared = utcnow()
 
     t_recovered = await wait_recovered(t_cleared)
@@ -243,18 +200,14 @@ def main():
     parser.add_argument("--only", choices=SCENARIOS, action="append", help="run just these scenarios")
     parser.add_argument("--no-save", action="store_true")
     args = parser.parse_args()
-    assert_local_stack()
+    require_stack()
     started = utcnow()
     try:
-        with api_server(reuse=True):
-            results = asyncio.run(run(args.only or SCENARIOS))
+        results = asyncio.run(run(args.only or SCENARIOS))
     finally:
         for c in list(stopped_containers):
             print(f"restoring {c}")
             docker("start", c)
-        if producer_killed and not producer_pids():
-            print("restarting the producer")
-            start_producer()
     summarize(results)
     if not args.no_save:
         path = write_results("chaos", {"started": started, "conditions": run_conditions(), "scenarios": results})

@@ -8,7 +8,4 @@ psycopg2-binary==2.9.13           # lite-mode consumer's sync Postgres driver (P
 
 python-dotenv==1.2.1
 
-pytest==8.3.4
-pytest-mock==3.14.0
-ruff==0.17.8                     # lint (CI runs `ruff check`)
-httpx==0.27.2                    # FastAPI TestClient transport
+httpx==0.27.2                    # Coinbase REST client; also FastAPI's TestClient transport

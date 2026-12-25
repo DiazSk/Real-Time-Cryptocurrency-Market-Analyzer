@@ -1,6 +1,6 @@
 """Load test: REST latency, WebSocket fan-out, and freshness against the local stack.
 
-Run with `make load-test` (full stack up, Flink job deployed, nothing on :8000).
+Run with `make load-test` against the stack started by `make start`.
 """
 
 import argparse
@@ -14,7 +14,16 @@ import httpx
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from benchmarks.common import API_URL, WS_URL, api_server, query, raise_fd_limit, run_conditions, utcnow, write_results
+from benchmarks.common import (
+    API_URL,
+    WS_URL,
+    query,
+    raise_fd_limit,
+    require_stack,
+    run_conditions,
+    utcnow,
+    write_results,
+)
 from benchmarks.stats import delivery_ratios, max_passing_step, percentiles, step_passed
 
 ENDPOINTS = [
@@ -174,8 +183,8 @@ def main():
     parser.add_argument("--no-save", action="store_true", help="smoke runs: print only, don't write results")
     args = parser.parse_args()
     raise_fd_limit()
-    with api_server(reuse=False):
-        result = asyncio.run(run(args))
+    require_stack()
+    result = asyncio.run(run(args))
     summarize(result)
     if not args.no_save:
         print(f"\nWrote {write_results('load', result)}")
