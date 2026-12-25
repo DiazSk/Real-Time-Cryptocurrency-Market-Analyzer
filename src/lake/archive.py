@@ -92,7 +92,7 @@ def write_day(table: Table, day: date, trades: pa.Table) -> bool:
 
 def copy_to_arrow(conn, copy_sql: str, schema: pa.Schema) -> pa.Table:
     """Run a COPY ... TO STDOUT and parse it straight into Arrow, without a Python object per value."""
-    # ponytail: buffers one day in memory (about 20 MB at 170k trades); stream it if a day outgrows that.
+    # ponytail: buffers one day in memory, about 110 bytes per trade; stream it if a day outgrows that.
     buffer = io.BytesIO()
     with conn.cursor() as cur:
         cur.copy_expert(copy_sql, buffer)
