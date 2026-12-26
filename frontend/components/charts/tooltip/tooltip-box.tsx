@@ -176,11 +176,10 @@ function TooltipBoxInner({
   const transformOrigin = isFlipped ? "right top" : "left top";
 
   const panelClassName = cn(
-    "min-w-[140px] overflow-hidden rounded-lg text-chart-tooltip-foreground shadow-lg",
+    "cut [--cut:8px] [--edge-width:1px] min-w-[140px] border border-foreground overflow-hidden text-chart-tooltip-foreground",
     panelStyle?.backgroundColor === undefined &&
       backgroundColor === chartCssVars.tooltipBackground &&
-      "bg-chart-tooltip-background",
-    panelStyle?.backdropFilter === undefined && "backdrop-blur-md"
+      "bg-chart-tooltip-background"
   );
   const panelStyleResolved = {
     transformOrigin,
