@@ -178,10 +178,11 @@ def test_new_trade_is_published_to_redis_trades_channel(redis_producer):
     assert len(r.published) == 1
     channel, message = r.published[0]
     assert channel == "crypto:trades"
-    body = json.loads(message)
-    assert body["symbol"] == "BTC"
-    assert body["price"] == 83982.07
-    assert body["time"] == datetime(2026, 9, 26, 4, 7, 20, 310372, tzinfo=timezone.utc).timestamp()
+    assert json.loads(message) == {
+        "symbol": "BTC", "id": 1098679010, "price": 83982.07, "size": float(match()["size"]),
+        "taker_side": "sell",  # Coinbase said "buy": the order that was waiting
+        "time": datetime(2026, 9, 26, 4, 7, 20, 310372, tzinfo=timezone.utc).timestamp(),
+    }
 
 
 def test_duplicate_trade_is_not_published_to_redis(redis_producer):

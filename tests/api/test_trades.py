@@ -1,8 +1,8 @@
-def test_recent_trades_returns_time_price_oldest_first(fakes):
+def test_recent_trades_are_oldest_first_and_say_who_started_them(fakes):
     client, conn, _ = fakes
     conn.fetch_result = [
-        {"time": 1_790_000_000.25, "price": 84000.5},
-        {"time": 1_790_000_001.0, "price": 84001.0},
+        {"id": 1, "time": 1_790_000_000.25, "price": 84000.5, "size": 0.1, "side": "sell"},
+        {"id": 2, "time": 1_790_000_001.0, "price": 84001.0, "size": 0.2, "side": "buy"},
     ]
 
     res = client.get("/api/v1/trades/btc?seconds=60")
@@ -11,8 +11,8 @@ def test_recent_trades_returns_time_price_oldest_first(fakes):
     body = res.json()
     assert body["symbol"] == "BTC" and body["seconds"] == 60
     assert body["trades"] == [
-        {"time": 1_790_000_000.25, "price": 84000.5},
-        {"time": 1_790_000_001.0, "price": 84001.0},
+        {"id": 1, "time": 1_790_000_000.25, "price": 84000.5, "size": 0.1, "taker_side": "buy"},
+        {"id": 2, "time": 1_790_000_001.0, "price": 84001.0, "size": 0.2, "taker_side": "sell"},
     ]
     sql, args = conn.queries[-1]
     assert "raw_trades" in sql and "ORDER BY t.event_time ASC" in sql

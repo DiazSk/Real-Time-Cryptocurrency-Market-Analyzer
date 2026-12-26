@@ -13,7 +13,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from .config import settings
 from .database import lifespan
-from .endpoints import alerts, historical, latest, symbols, trades, websocket
+from .endpoints import alerts, historical, latest, market, symbols, trades, websocket
 from .middleware import MetricsMiddleware
 
 logging.basicConfig(
@@ -105,6 +105,7 @@ app.include_router(latest.router, prefix="/api/v1")
 app.include_router(historical.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(symbols.router, prefix="/api/v1")
+app.include_router(market.router, prefix="/api/v1")
 app.include_router(trades.router, prefix="/api/v1")
 app.include_router(websocket.router)
 

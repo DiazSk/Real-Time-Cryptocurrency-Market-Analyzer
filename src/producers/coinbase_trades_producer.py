@@ -40,7 +40,7 @@ from src.config import (
     REDIS_HOST,
     REDIS_PORT,
 )
-from src.symbols import Symbol, fetch_symbols
+from src.symbols import Symbol, fetch_symbols, taker_side
 
 logging.basicConfig(level=LOG_LEVEL, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -197,7 +197,10 @@ class CoinbaseTradeProducer:
         try:
             self.redis_client.publish(TRADES_PUBSUB_CHANNEL, json.dumps({
                 "symbol": trade.symbol,
+                "id": trade.trade_id,
                 "price": float(trade.price),
+                "size": float(trade.size),
+                "taker_side": taker_side(trade.side),
                 "time": trade.event_time.timestamp(),
             }))
         except Exception as e:

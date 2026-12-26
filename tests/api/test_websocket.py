@@ -32,11 +32,12 @@ def test_trade_message_reaches_symbol_and_all_subscribers():
     manager.connections["BTC"] = {btc_ws}
     manager.connections["ALL"] = {all_ws}
 
-    asyncio.run(manager.handle_message("crypto:trades", {"symbol": "BTC", "price": 100.5, "time": 123.0}))
+    trade = {"symbol": "BTC", "id": 7, "price": 100.5, "size": 0.2, "taker_side": "buy", "time": 123.0}
+    asyncio.run(manager.handle_message("crypto:trades", trade))
 
     for ws in (btc_ws, all_ws):
         assert len(ws.sent) == 1
-        assert ws.sent[0] == {"type": "trade", "symbol": "BTC", "price": 100.5, "time": 123.0}
+        assert ws.sent[0] == {"type": "trade", **trade}
 
 
 def test_trade_message_for_other_symbol_does_not_reach_subscriber():

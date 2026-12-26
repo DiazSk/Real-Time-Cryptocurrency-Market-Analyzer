@@ -8,7 +8,7 @@ Message protocol (discriminated union on `type`):
     - connection    {type, message, symbol, timestamp, mode}
     - initial_data  {type, symbol, data: <candle>, timestamp}
     - price_update  {type, symbol, data: <candle>, timestamp}  (Pub/Sub crypto:updates)
-    - trade         {type, symbol, price, time}                (Pub/Sub crypto:trades, live tick)
+    - trade         {type, symbol, id, price, size, taker_side, time}  (Pub/Sub crypto:trades, live tick)
     - keepalive     {type, timestamp, connections}             (every 30s idle)
     - pong          {type, timestamp}                          (response to client ping)
 
@@ -143,8 +143,7 @@ class ConnectionManager:
                 message = {
                     "type": "trade",
                     "symbol": symbol,
-                    "price": data.get("price"),
-                    "time": data.get("time"),
+                    **{key: data.get(key) for key in ("id", "price", "size", "taker_side", "time")},
                 }
             else:  # crypto:updates — a candle
                 message = {

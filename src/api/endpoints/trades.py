@@ -9,6 +9,7 @@ window. The WebSocket `trade` frames carry it forward from there.
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Request
 
+from ...symbols import taker_side
 from ..database import get_pool
 from ..registry import require_symbol, symbols_of
 
@@ -18,8 +19,8 @@ router = APIRouter(tags=["Trades"])
 @router.get(
     "/trades/{symbol}",
     summary="Recent trades",
-    description="(time, price) for the symbol's trades in the last `seconds` (max 300), oldest first. "
-                "`time` is epoch seconds, matching the WebSocket `trade` frame.",
+    description="The symbol's trades in the last `seconds` (max 300), oldest first, with the same fields as the "
+                "WebSocket `trade` frame. `time` is epoch seconds; `taker_side` is who started the trade.",
 )
 async def recent_trades(
     request: Request,
@@ -30,7 +31,8 @@ async def recent_trades(
     symbol = require_symbol(symbols_of(request), symbol)
     rows = await pool.fetch(
         """
-        SELECT EXTRACT(EPOCH FROM t.event_time)::float8 AS time, t.price::float8 AS price
+        SELECT t.trade_id AS id, EXTRACT(EPOCH FROM t.event_time)::float8 AS time,
+               t.price::float8 AS price, t.size::float8 AS size, t.side
         FROM raw_trades t
         JOIN cryptocurrencies c ON t.crypto_id = c.id
         WHERE c.symbol = $1
@@ -44,5 +46,8 @@ async def recent_trades(
     return {
         "symbol": symbol,
         "seconds": seconds,
-        "trades": [{"time": float(r["time"]), "price": float(r["price"])} for r in rows],
+        "trades": [
+            {"id": r["id"], "time": r["time"], "price": r["price"], "size": r["size"], "taker_side": taker_side(r["side"])}
+            for r in rows
+        ],
     }
