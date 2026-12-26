@@ -1,0 +1,260 @@
+{
+  "started": "2026-12-26 03:41:09.056989+00:00",
+  "conditions": {
+    "host": "macOS-27.2.1-arm64-arm-64bit",
+    "cpu_count": 10,
+    "docker_mem_bytes": 4180320256,
+    "api_workers": 1,
+    "load_generator": "same machine as the stack",
+    "clock_offset_seconds": -0.001093
+  },
+  "rest": [
+    {
+      "clients": 10,
+      "rps": 1344.5166666666667,
+      "latency_ms": {
+        "p50": 6.8179171066731215,
+        "p95": 14.21395840588957,
+        "p99": 19.434395455755293
+      },
+      "endpoints": {
+        "/api/v1/latest/all": {
+          "requests": 20169,
+          "rps": 336.15,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 4.26291604526341,
+            "p95": 7.914191531017423,
+            "p99": 12.56900136359036
+          }
+        },
+        "/api/v1/latest/BTC": {
+          "requests": 20168,
+          "rps": 336.1333333333333,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 4.282062407582998,
+            "p95": 7.989174569956958,
+            "p99": 12.834472565446049
+          }
+        },
+        "/api/v1/historical/BTC?interval=1m": {
+          "requests": 20168,
+          "rps": 336.1333333333333,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 8.435354568064213,
+            "p95": 13.321510760579258,
+            "p99": 18.83308469550684
+          }
+        },
+        "/api/v1/trades/BTC?seconds=60": {
+          "requests": 20166,
+          "rps": 336.1,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 11.035770876333117,
+            "p95": 17.621593200601637,
+            "p99": 22.776947799138725
+          }
+        }
+      },
+      "latest_sources": {
+        "none": 20169,
+        "redis": 20168
+      }
+    },
+    {
+      "clients": 50,
+      "rps": 1558.6833333333334,
+      "latency_ms": {
+        "p50": 29.958833940327168,
+        "p95": 61.303708935156465,
+        "p99": 72.79999204911292
+      },
+      "endpoints": {
+        "/api/v1/latest/all": {
+          "requests": 23393,
+          "rps": 389.8833333333333,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 14.526332961395383,
+            "p95": 20.61702497303486,
+            "p99": 27.123123360797763
+          }
+        },
+        "/api/v1/latest/BTC": {
+          "requests": 23384,
+          "rps": 389.73333333333335,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 16.53354149311781,
+            "p95": 22.605824866332114,
+            "p99": 28.648508726619184
+          }
+        },
+        "/api/v1/historical/BTC?interval=1m": {
+          "requests": 23379,
+          "rps": 389.65,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 44.62000005878508,
+            "p95": 64.07617123331875,
+            "p99": 76.10983243212104
+          }
+        },
+        "/api/v1/trades/BTC?seconds=60": {
+          "requests": 23365,
+          "rps": 389.4166666666667,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 49.52941695228219,
+            "p95": 67.94466655701399,
+            "p99": 80.53268504329026
+          }
+        }
+      },
+      "latest_sources": {
+        "none": 23393,
+        "redis": 23384
+      }
+    },
+    {
+      "clients": 100,
+      "rps": 1553.4333333333334,
+      "latency_ms": {
+        "p50": 30.40468750987202,
+        "p95": 204.77024954743683,
+        "p99": 322.4971846793778
+      },
+      "endpoints": {
+        "/api/v1/latest/all": {
+          "requests": 23322,
+          "rps": 388.7,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 14.803750556893647,
+            "p95": 21.942229429259896,
+            "p99": 32.25101842312142
+          }
+        },
+        "/api/v1/latest/BTC": {
+          "requests": 23312,
+          "rps": 388.53333333333336,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 16.485854517668486,
+            "p95": 23.959312518127263,
+            "p99": 31.868855927605182
+          }
+        },
+        "/api/v1/historical/BTC?interval=1m": {
+          "requests": 23306,
+          "rps": 388.43333333333334,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 99.77181255817413,
+            "p95": 248.2429688097909,
+            "p99": 364.6429213229567
+          }
+        },
+        "/api/v1/trades/BTC?seconds=60": {
+          "requests": 23266,
+          "rps": 387.76666666666665,
+          "error_rate": 0.0,
+          "latency_ms": {
+            "p50": 112.50056244898587,
+            "p95": 264.3980932771228,
+            "p99": 383.6392375989817
+          }
+        }
+      },
+      "latest_sources": {
+        "none": 23322,
+        "redis": 23312
+      }
+    }
+  ],
+  "websocket": {
+    "steps": [
+      {
+        "clients": 25,
+        "connected": 25,
+        "max_trades": 539,
+        "min_delivery_ratio": 1.0,
+        "passed": true,
+        "lag_ms": {
+          "p50": 63.574790954589844,
+          "p95": 119.38230991363525,
+          "p99": 144.16979789733887
+        }
+      },
+      {
+        "clients": 50,
+        "connected": 50,
+        "max_trades": 585,
+        "min_delivery_ratio": 1.0,
+        "passed": true,
+        "lag_ms": {
+          "p50": 65.4454231262207,
+          "p95": 143.23891401290894,
+          "p99": 230.7163906097412
+        }
+      },
+      {
+        "clients": 100,
+        "connected": 100,
+        "max_trades": 619,
+        "min_delivery_ratio": 1.0,
+        "passed": true,
+        "lag_ms": {
+          "p50": 70.0451135635376,
+          "p95": 155.30917644500732,
+          "p99": 196.87990427017212
+        }
+      },
+      {
+        "clients": 200,
+        "connected": 200,
+        "max_trades": 442,
+        "min_delivery_ratio": 1.0,
+        "passed": true,
+        "lag_ms": {
+          "p50": 70.72412967681885,
+          "p95": 155.8262825012207,
+          "p99": 194.31787967681885
+        }
+      },
+      {
+        "clients": 400,
+        "connected": 400,
+        "max_trades": 1659,
+        "min_delivery_ratio": 1.0,
+        "passed": true,
+        "lag_ms": {
+          "p50": 390.4609680175781,
+          "p95": 1696.1682081222534,
+          "p99": 1795.2409195899963
+        }
+      }
+    ],
+    "max_clients_at_99pct_delivery": 400
+  },
+  "freshness": {
+    "ingestion_lag_ms": {
+      "p50": 63.085499999999996,
+      "p95": 229.5061000000002
+    },
+    "exchange_to_client_lag_ms": {
+      "p50": 63.574790954589844,
+      "p95": 119.38230991363525,
+      "p99": 144.16979789733887
+    }
+  },
+  "caveats": [
+    "Load generator and stack share one machine; numbers are a lower bound.",
+    "API runs as a single uvicorn process.",
+    "Exchange-to-client lag includes Coinbase network delay and local clock offset.",
+    "Trade frames take producer -> Redis -> API and skip Kafka/Flink."
+  ]
+}
