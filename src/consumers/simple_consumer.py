@@ -8,7 +8,7 @@ persisted `raw_trades` rows and writes to Redis with the exact schema/JSON
 shape the Flink sinks use (JdbcSinks.java, RedisSinkFunction.java), so the
 FastAPI layer is unaffected by which mode produced the data.
 
-Delivery is at-least-once, matching the Flink path (see README "Delivery
+Delivery is at-least-once, matching the Flink path (see docs/HOW_IT_WORKS.md, "Delivery
 guarantees"): Kafka offsets are committed manually, only after a trade's
 raw_trades insert has committed, so a crash mid-batch replays the trade
 rather than losing it. `raw_trades`'s own `ON CONFLICT DO NOTHING` makes that

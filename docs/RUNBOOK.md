@@ -1,6 +1,6 @@
 # Runbook
 
-Commands assume the stack was started with `make start`. `make help` lists every target.
+Commands assume the stack was started with `make start`. `make help` lists every target. To change a port or password, copy `.env.example` to `.env`.
 
 ## Where things are
 
