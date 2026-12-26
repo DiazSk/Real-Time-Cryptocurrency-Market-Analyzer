@@ -45,7 +45,7 @@ const Converter = ({ symbol, icon, priceList }: ConverterProps) => {
         </label>
 
         <div className="relative border-t">
-          <span className="absolute top-0 left-1/2 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-card text-muted-foreground">
+          <span className="absolute top-0 left-1/2 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center border bg-card cut [--cut:6px] [--edge-width:1px] [--edge:var(--border)] text-muted-foreground">
             <ArrowDownUp size={13} strokeWidth={1.75} aria-hidden />
           </span>
         </div>
@@ -55,7 +55,7 @@ const Converter = ({ symbol, icon, priceList }: ConverterProps) => {
             {amountFmt.format(converted)}
           </output>
           <Select value={currency} onValueChange={setCurrency}>
-            <SelectTrigger className="w-24 rounded-full" aria-label="Target currency">
+            <SelectTrigger className="cut w-24 shadow-none [--cut:7px] [--edge-width:1px] [--edge:var(--input)]" aria-label="Target currency">
               <SelectValue>{currency.toUpperCase()}</SelectValue>
             </SelectTrigger>
             <SelectContent className="max-h-72">

@@ -57,8 +57,8 @@ export default async function CoinDetailPage({ params }: { params: Promise<{ id:
   ];
 
   return (
-    <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-w-0 space-y-12 px-4 pt-6 pb-12 sm:px-8 lg:pt-8">
+    <main className="sheet mt-2 mb-6 grid w-[calc(100%-2*var(--gutter))] max-w-[1560px] flex-1 grid-cols-1 self-center px-[var(--gutter)] py-10 lg:grid-cols-[minmax(0,1fr)_370px] lg:gap-x-14 lg:px-12 lg:py-14">
+      <div className="min-w-0 space-y-12">
         <LiveCoinDetail
           coinId={id}
           coin={coin}
@@ -68,7 +68,7 @@ export default async function CoinDetailPage({ params }: { params: Promise<{ id:
         <ExchangeListings tickers={coin.tickers ?? []} />
       </div>
 
-      <aside className="space-y-10 border-t px-4 pt-8 pb-12 sm:px-8 lg:border-t-0 lg:border-l lg:bg-mist/50 lg:px-6">
+      <aside className="stub space-y-12 pt-12 lg:pt-0">
         {supportedSymbol ? (
           <>
             <StatsPanel symbol={supportedSymbol} />

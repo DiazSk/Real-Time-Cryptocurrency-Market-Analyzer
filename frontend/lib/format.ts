@@ -36,8 +36,8 @@ export function fmtCount(n: number | null | undefined): string {
 
 export function fmtPct(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return "—";
-  const sign = n > 0 ? "+" : "";
-  return `${sign}${n.toFixed(2)}%`;
+  const shown = Number(n.toFixed(2)) || 0; // -0.001 reads as 0.00%, not -0.00%
+  return `${shown > 0 ? "+" : ""}${shown.toFixed(2)}%`;
 }
 
 
@@ -49,6 +49,7 @@ export function fmtTime(iso: string | null | undefined): string {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
+    hourCycle: "h23",
   });
 }
 

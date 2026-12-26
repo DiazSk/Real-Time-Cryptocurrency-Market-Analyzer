@@ -12,13 +12,12 @@ import { fmtPrice } from "@/lib/format";
 import type { LivePoint } from "@/lib/ws";
 
 const WINDOW_S = 60;
-const INK = { up: "var(--violet-ink)", down: "var(--violet-ink)", flat: "var(--violet-ink)" };
-const FRINGE = ["var(--fringe-1)", "var(--fringe-2)", "var(--fringe-3)"];
+const INK = { up: "var(--foreground)", down: "var(--foreground)", flat: "var(--foreground)" };
 const clock = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
-  hour12: false,
+  hourCycle: "h23",
 });
 
 /**
@@ -61,7 +60,7 @@ export function LivePriceChart({
   const last = data.at(-1);
 
   return (
-    <section aria-label={`Live trades for ${symbol}`} className="fringe-top pt-2">
+    <section aria-label={`Live trades for ${symbol}`} className="rule-live pt-2">
       <div className="relative" style={{ height }}>
         {last ? (
           <LiveLineChart
@@ -77,10 +76,9 @@ export function LivePriceChart({
             <Grid horizontal numTicksRows={3} strokeDasharray="2 4" />
             <LiveLine
               dataKey="value"
-              stroke="var(--violet-ink)"
-              strokeGradient={FRINGE}
+              stroke="var(--foreground)"
               momentumColors={INK}
-              strokeWidth={1.5}
+              strokeWidth={2.5}
               fill={false}
               badge={false}
               formatValue={(v) => fmtPrice(v)}

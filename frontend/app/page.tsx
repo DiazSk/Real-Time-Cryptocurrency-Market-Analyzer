@@ -8,30 +8,31 @@ import { TrendingTile, TrendingTileSkeleton } from "@/components/cg/TrendingTile
 import { CategoriesTile, CategoriesTileSkeleton } from "@/components/cg/CategoriesTile";
 
 /**
- * Dashboard. The live section (our pipeline) owns the first viewport; the
- * CoinGecko market context sits below the fold, labelled as CoinGecko data.
+ * The pit (our pipeline, live, in 3D), then the terminal it turns into, then the
+ * wider market from CoinGecko, labelled as such.
  */
 export default function Dashboard() {
   return (
     <main className="flex flex-1 flex-col">
       <LiveDashboardSection />
 
-      <section aria-labelledby="context-heading" className="border-t bg-mist/40">
-        <div className="mx-auto max-w-[1440px] space-y-12 px-4 py-12 sm:px-8 lg:py-16">
+      <section aria-labelledby="context-heading" className="on-ground text-on-ground">
+        <div className="mx-auto max-w-[1560px] px-[var(--gutter)] pt-20 pb-6 lg:pt-28">
           <div>
-            <h2 id="context-heading" className="text-[28px] font-extralight tracking-[-0.02em]">
-              Market context
+            <h2 id="context-heading" className="display text-[clamp(3.25rem,9.5vw,8.5rem)]">
+              Beyond the pit
             </h2>
-            <p className="caption mt-1">
-              CoinGecko data, not our pipeline · cached 1 to 10 min on our server
+            <p className="mt-5 max-w-[34rem] text-lg leading-normal">
+              The rest of the market, from CoinGecko rather than our pipeline. Cached for 1 to 10 minutes on our server, longer when CoinGecko limits us.
             </p>
           </div>
 
+          <div className="sheet mt-12 space-y-14 px-[var(--gutter)] py-10 lg:px-12 lg:py-14">
           <Suspense fallback={<GlobalStatsBarSkeleton />}>
             <GlobalStatsBar />
           </Suspense>
 
-          <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
+          <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-16">
             <Suspense fallback={<TrendingTileSkeleton />}>
               <TrendingTile />
             </Suspense>
@@ -50,6 +51,7 @@ export default function Dashboard() {
             <Suspense fallback={<MarketScreenerSkeleton />}>
               <MarketScreener />
             </Suspense>
+          </div>
           </div>
         </div>
       </section>

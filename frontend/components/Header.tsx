@@ -18,28 +18,29 @@ function toggleTheme() {
 }
 
 const NAV = [
-  { href: "/", label: "Live", match: (p: string) => p === "/" },
+  { href: "/", label: "The pit", match: (p: string) => p === "/" },
+  { href: "/#terminal", label: "Terminal", match: () => false },
   { href: "/coins", label: "Markets", match: (p: string) => p.startsWith("/coins") },
 ];
 
 /**
- * Slim top bar. Sticky with a misted-glass backdrop because content really does
- * scroll underneath it; the active link carries the fringe as its underline.
+ * Two corners of the page and nothing between them. It wears the ground colour, which is also
+ * where Safari takes its top bar's colour from, and steps aside while a new jacket opens.
  */
 export function Header() {
   const pathname = usePathname() ?? "/";
 
   return (
-    <header className="sticky top-0 z-30 border-b bg-[var(--glass)] backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-6 px-4 sm:px-8">
-        <Link
-          href="/"
-          className="text-[15px] font-normal tracking-[-0.01em] text-foreground"
-        >
+    <header
+      id="site-header"
+      className="on-ground sticky top-0 z-30 h-14 bg-ground text-on-ground [[data-wiping]_&]:bg-transparent"
+    >
+      <div className="flex h-full items-center justify-between gap-4 px-[var(--gutter)]">
+        <Link href="/" className="font-display text-[17px] leading-none font-extrabold whitespace-nowrap sm:text-2xl">
           Crypto Market Analyzer
         </Link>
 
-        <nav aria-label="Primary" className="flex items-center gap-1 sm:gap-4">
+        <nav aria-label="Primary" className="flex items-center text-sm font-medium sm:gap-3 sm:text-[15px]">
           {NAV.map(({ href, label, match }) => {
             const active = match(pathname);
             return (
@@ -48,10 +49,8 @@ export function Header() {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex h-14 items-center px-2 text-sm transition-colors",
-                  active
-                    ? "fringe-bottom nav-fringe text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                  "flex h-11 items-center px-1.5 decoration-2 sm:px-2 underline-offset-[6px] hover:underline aria-[current]:underline",
+                  href === "/" && "hidden sm:flex",
                 )}
               >
                 {label}
@@ -61,12 +60,12 @@ export function Header() {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label="Toggle dark mode"
-            title="Toggle dark mode"
-            className="ml-1 flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--mist)] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--violet-edge)]"
+            aria-label="Turn the hall lights on or off"
+            title="Hall lights"
+            className="-mr-3 flex size-11 items-center justify-center"
           >
-            <Moon aria-hidden className="size-4 dark:hidden" strokeWidth={1.5} />
-            <Sun aria-hidden className="hidden size-4 dark:block" strokeWidth={1.5} />
+            <Moon aria-hidden className="size-5 dark:hidden" strokeWidth={2} />
+            <Sun aria-hidden className="hidden size-5 dark:block" strokeWidth={2} />
           </button>
         </nav>
       </div>

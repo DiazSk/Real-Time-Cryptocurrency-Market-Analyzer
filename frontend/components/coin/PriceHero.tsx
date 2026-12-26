@@ -5,12 +5,15 @@ import { Change } from "@/components/ui/change";
 import { fmtAge } from "@/lib/format";
 import type { WsStatus } from "@/lib/ws";
 
-function digitsFor(n: number) {
+/** Digits land well before the next price arrives (see useSettled). */
+export const ROLL: EffectTiming = { duration: 380, easing: "cubic-bezier(0.16, 1, 0.3, 1)" };
+
+export function digitsFor(n: number) {
   return n >= 1000 ? 2 : n >= 1 ? 4 : 6;
 }
 
 /**
- * Coin name, a very large thin price that rolls per trade, the change with an
+ * Coin name, a very large price that rolls per trade, the change with an
  * arrow, and a quiet provenance line. `aside` sits beside the name (e.g. a link).
  */
 export function PriceHero({
@@ -21,6 +24,7 @@ export function PriceHero({
   changeLabel,
   provenance,
   aside,
+  as: Name = "h1",
 }: {
   name: string;
   symbol?: string;
@@ -29,22 +33,24 @@ export function PriceHero({
   changeLabel: string;
   provenance: React.ReactNode;
   aside?: React.ReactNode;
+  /** The coin name is the page heading, unless the page already has one. */
+  as?: "h1" | "h2";
 }) {
   const d = price === undefined ? 2 : digitsFor(price);
 
   return (
     <div>
       <div className="flex items-baseline justify-between gap-4">
-        <h1 className="text-2xl font-light tracking-[-0.015em] text-foreground sm:text-[28px]">
+        <Name className="font-display text-3xl leading-none font-bold text-foreground sm:text-4xl">
           {name}
-          {symbol && <span className="num ml-2 text-base text-muted-foreground">{symbol}</span>}
-        </h1>
+          {symbol && <span className="ml-2 text-muted-foreground">{symbol}</span>}
+        </Name>
         {aside}
       </div>
 
       <div className="mt-2 flex flex-wrap items-end gap-x-5 gap-y-2">
         <p
-          className="display num text-[clamp(2.75rem,8vw,5.5rem)] text-foreground"
+          className="display num roll text-[clamp(4rem,10vw,8.5rem)] text-foreground"
           aria-live="off"
         >
           {price === undefined ? (
@@ -59,6 +65,8 @@ export function PriceHero({
                 maximumFractionDigits: d,
               }}
               willChange
+              transformTiming={ROLL}
+              spinTiming={ROLL}
             />
           )}
         </p>

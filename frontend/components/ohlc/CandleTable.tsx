@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { fmtTime, fmtUsd, fmtVolume } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { Change } from "@/components/ui/change";
 
 /** The most recent 1m candles as the pipeline wrote them, including trades per candle. */
 export function CandleTable({ symbol, rows = 10 }: { symbol: string; rows?: number }) {
@@ -34,35 +34,32 @@ export function CandleTable({ symbol, rows = 10 }: { symbol: string; rows?: numb
         <p className="text-sm text-muted-foreground">No 1m candles for {symbol} in the last 24 h yet.</p>
       ) : (
         <div className="scroll-x">
-          <table className="num w-full min-w-[560px] text-sm">
+          <table className="num w-full sm:min-w-[560px] text-sm">
             <thead className="caption text-left">
               <tr className="border-b">
                 <th scope="col" className="py-2 pr-3 font-normal">Minute</th>
-                <th scope="col" className="px-3 py-2 text-right font-normal">Open</th>
-                <th scope="col" className="px-3 py-2 text-right font-normal">High</th>
-                <th scope="col" className="px-3 py-2 text-right font-normal">Low</th>
+                <th scope="col" className="hidden px-3 py-2 text-right font-normal sm:table-cell">Open</th>
+                <th scope="col" className="hidden px-3 py-2 text-right font-normal sm:table-cell">High</th>
+                <th scope="col" className="hidden px-3 py-2 text-right font-normal sm:table-cell">Low</th>
                 <th scope="col" className="px-3 py-2 text-right font-normal">Close</th>
                 <th scope="col" className="px-3 py-2 text-right font-normal">Volume</th>
                 <th scope="col" className="py-2 pl-3 text-right font-normal">Trades</th>
               </tr>
             </thead>
             <tbody className="divide-y">
-              {data.map((c) => {
-                const up = c.close_price >= c.open_price;
-                return (
+              {data.map((c) => (
                   <tr key={c.window_start}>
                     <td className="py-2 pr-3 text-muted-foreground">{fmtTime(c.window_start)}</td>
-                    <td className="px-3 py-2 text-right">{fmtUsd(c.open_price)}</td>
-                    <td className="px-3 py-2 text-right">{fmtUsd(c.high_price)}</td>
-                    <td className="px-3 py-2 text-right">{fmtUsd(c.low_price)}</td>
-                    <td className={cn("px-3 py-2 text-right", up ? "text-up" : "text-down")}>
-                      {fmtUsd(c.close_price)}
+                    <td className="hidden px-3 py-2 text-right sm:table-cell">{fmtUsd(c.open_price)}</td>
+                    <td className="hidden px-3 py-2 text-right sm:table-cell">{fmtUsd(c.high_price)}</td>
+                    <td className="hidden px-3 py-2 text-right sm:table-cell">{fmtUsd(c.low_price)}</td>
+                    <td className="px-3 py-2 text-right">
+                      <Change value={c.close_price - c.open_price}>{fmtUsd(c.close_price)}</Change>
                     </td>
                     <td className="px-3 py-2 text-right text-muted-foreground">{fmtVolume(c.quote_volume)}</td>
                     <td className="py-2 pl-3 text-right">{c.trade_count.toLocaleString()}</td>
                   </tr>
-                );
-              })}
+              ))}
             </tbody>
           </table>
         </div>

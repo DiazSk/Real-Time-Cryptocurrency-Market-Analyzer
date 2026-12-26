@@ -10,7 +10,11 @@
 make start    # Docker only: builds and starts the whole pipeline, then open http://localhost:3000
 ```
 
-![The market terminal: live Bitcoin price, a line that moves with every trade, one-minute candles and a watchlist of eight coins](docs/images/terminal.png)
+![The home page: a live Bitcoin price above a 3D trading pit with eight coloured sides, one per coin, filled with small figures](docs/images/pit.jpg)
+
+*The home page is a 3D trading pit driven by the pipeline. Each side is a coin, each step is a minute, and every figure is a real trade.*
+
+![The market terminal below it: a line that moves with every trade, one-minute candles and a watchlist of eight coins](docs/images/terminal.png)
 
 ## Highlights
 
@@ -42,6 +46,7 @@ The diagram sources are in [`docs/diagrams/`](docs/diagrams/) (HTML, exported to
 - **Bad messages:** Flink sends anything it can't parse to `crypto-trades-dlq` with the raw payload and the reason. They never stop the job or move event time forward.
 - **Anomaly detection:** an EWMA z-score over 1-minute log returns. It needs 30 candles of warm-up and at least 5 trades per candle, and it fires at |z| > 4. The alert direction comes from the sign of the price move.
 - **Live terminal:** the producer publishes each new trade to Redis so the UI's live line moves on every trade. Candles come from the database at 1m, 5m, 15m or 1h.
+- **3D trading pit:** the crowd on each step comes from that minute's trade count (a step holds 72 figures), and new trades drop in as they stream. It has a plain layout for reduced motion and for browsers without WebGL.
 
 ### Delivery guarantees
 
@@ -234,7 +239,7 @@ src/api/           FastAPI app (asyncpg, redis.asyncio)
 analytics/         dbt project: staging, intermediate, marts, tests, docs
 airflow/dags/      Hourly crypto_analytics DAG (Cosmos renders the dbt models)
 analysis/          Market analysis notebook, statistics helpers and charts (make analysis)
-frontend/          Next.js 16 terminal (bklit charts, Tailwind v4, zod)
+frontend/          Next.js 16 app: 3D pit (three.js, GSAP, Lenis) and terminal (bklit charts, Tailwind v4)
 monitoring/        Prometheus config, alert rules with tests, Grafana dashboard
 benchmarks/        Load and chaos tests, with their results
 configs/           TimescaleDB schema, continuous aggregates, migrations

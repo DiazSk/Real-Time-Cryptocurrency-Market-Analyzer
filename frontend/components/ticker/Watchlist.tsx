@@ -6,6 +6,7 @@ import { Change } from "@/components/ui/change";
 import { api } from "@/lib/api";
 import { fmtUsd } from "@/lib/format";
 import type { SymbolMeta } from "@/lib/types";
+import { jacketOf } from "@/lib/jackets";
 import { cn } from "@/lib/utils";
 
 /** Last hour of our 1m candles: feeds the sparkline and the 1h change. Shared cache key with the hero. */
@@ -31,7 +32,7 @@ export function useChange(symbol: string, price: number | undefined) {
   return changeFrom(symbol, price, hour.data, trending.data);
 }
 
-function changeFrom(
+export function changeFrom(
   symbol: string,
   price: number | undefined,
   hour: Awaited<ReturnType<typeof api.historical>> | undefined,
@@ -96,13 +97,12 @@ export function Watchlist({
                   onClick={() => onSelect(s.symbol)}
                   aria-pressed={active}
                   aria-label={`${s.name} (${s.symbol})`}
+                  style={{ "--jacket": jacketOf(s.symbol).day } as React.CSSProperties}
                   className={cn(
-                    "group flex w-full items-center gap-3 text-left transition-shadow",
-                    // Mobile: a chip. Desktop: a row.
-                    "rounded-full border px-3.5 py-2 lg:rounded-[var(--radius-md)] lg:border-transparent lg:px-3 lg:py-2.5",
-                    active
-                      ? "fringe-top border-[var(--violet-edge)] bg-card shadow-[var(--shadow-soft)] lg:border-transparent"
-                      : "bg-card hover:shadow-[var(--shadow-soft)] lg:bg-transparent lg:hover:bg-card",
+                    "group flex w-full items-center gap-3 text-left transition-colors",
+                    // Mobile: a chip. Desktop: a row. The chosen one wears its jacket.
+                    "cut border-2 px-3.5 py-2 lg:border-transparent lg:px-3 lg:py-2.5",
+                    active ? "border-foreground bg-[var(--jacket)] text-[var(--ink)]" : "[--edge:var(--border)] hover:bg-mist lg:[--edge:transparent]",
                   )}
                 >
                   <span
@@ -111,28 +111,23 @@ export function Watchlist({
                     aria-label={live ? "receiving trades" : "no recent trades"}
                   />
                   <span className="min-w-0 lg:w-20">
-                    <span className="num block text-sm font-medium text-foreground">{s.symbol}</span>
-                    <span className="caption hidden truncate lg:block">{s.name}</span>
+                    <span className="font-display block text-xl leading-none font-extrabold">{s.symbol}</span>
+                    <span className="mt-0.5 hidden truncate text-[13px] opacity-80 lg:block">{s.name}</span>
                   </span>
                   <span className="hidden flex-1 justify-center lg:flex" aria-hidden>
                     <Sparkline
                       prices={closes}
                       width={72}
                       height={22}
-                      strokeWidth={1.25}
-                      stroke="var(--muted-foreground)"
-                      gradient={
-                        active
-                          ? { id: `spark-${s.symbol}`, colors: ["var(--fringe-1)", "var(--fringe-2)", "var(--fringe-3)"] }
-                          : undefined
-                      }
+                      strokeWidth={1.75}
+                      stroke="currentColor"
                     />
                   </span>
                   <span className="flex items-baseline gap-2 lg:ml-auto lg:flex-col lg:items-end lg:gap-0">
-                    <span className="num text-sm text-foreground">{fmtUsd(price)}</span>
-                    <Change value={pct} className="text-xs" iconSize={12}>
+                    <span className="num text-sm font-medium">{fmtUsd(price)}</span>
+                    <Change value={pct} plain={active} className="text-xs" iconSize={12}>
                       {pct === null ? "—" : `${Math.abs(pct).toFixed(2)}%`}
-                      <span className="ml-1 text-muted-foreground">{window}</span>
+                      <span className="ml-1 opacity-75">{window}</span>
                     </Change>
                   </span>
                 </button>

@@ -2,18 +2,32 @@
 @import "tw-animate-css";
 
 /*
- * Iridescent Edge: one token system for the whole app.
- * The text field is achromatic (cloud, mist, slate). Colour lives only in the
- * mint -> rose -> violet fringe, and only on edges of LIVE things. Green/red are
- * reserved for price direction and always travel with an arrow icon.
- * Dark ("night cloud") is driven by <html data-theme>: the saved choice from the
+ * The Pit: one token system for the whole app.
+ *
+ * Ground   the page itself wears the chosen coin's trading jacket (lib/jackets.ts).
+ * Sheet    working surfaces are white order tickets laid on that ground.
+ * Ink      all text, rules and filled controls. No second accent.
+ * Corners  45 degree cuts, taken from the octagon.
+ * Green and red are kept for price direction and always travel with an arrow.
+ *
+ * Night is the same hall with the lights off: <html data-theme="dark">, from the
  * header toggle, else the OS preference (set before paint in app/layout.tsx).
  */
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Reduced motion, or no WebGL: no camera ride, so the story reads as a plain page. */
+@custom-variant still {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  :root[data-webgl="off"] & {
+    @slot;
+  }
+}
 
 @theme inline {
   --font-sans: var(--font-onest), ui-sans-serif, sans-serif;
+  --font-display: var(--font-shoulders), "Arial Narrow", sans-serif;
   /* Chart axes ask for font-mono; numbers stay in the sans with tabular figures. */
   --font-mono: var(--font-onest), ui-sans-serif, sans-serif;
 
@@ -34,65 +48,55 @@
   --color-destructive: var(--down);
   --color-border: var(--border);
   --color-input: var(--border);
-  --color-ring: var(--violet-ink);
+  --color-ring: var(--foreground);
 
   --color-mist: var(--mist);
-  --color-mint: var(--mint);
-  --color-rose: var(--rose);
-  --color-violet: var(--violet);
-  --color-violet-ink: var(--violet-ink);
+  --color-ground: var(--ground);
+  --color-on-ground: var(--on-ground);
   --color-up: var(--up);
   --color-down: var(--down);
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 22px;
 
-  --shadow-soft: var(--shadow-soft);
-  --shadow-lift: var(--shadow-lift);
 }
 
 :root {
-  --background: #ffffff; /* cloud */
-  --card: #ffffff;
-  --mist: #f2f4f7;
-  --foreground: #2a313a; /* dark slate: body + numbers, 13:1 on cloud */
-  --muted-foreground: #5a6470; /* slate: secondary, 6.0:1 on cloud, 5.5:1 on mist */
-  --border: #e3e7ec;
+  --jacket-day: #ffb800;
+  --jacket-night: #2b1d00;
+  --ink: #16130f;
+  --paper: #ffffff;
 
-  --mint: #cdefe6;
-  --rose: #ffd6e6;
-  --violet: #d9d1ff;
-  --violet-ink: #5b4bc4; /* active text, live dot, focus ring: 5.5:1 */
-  --violet-edge: #a597f2; /* active hairline */
-  --fringe: linear-gradient(90deg, var(--mint), var(--rose) 50%, var(--violet));
-  /* Full-chroma fringe for 1px hairlines, so the edge reads at screenshot scale. */
-  --fringe-1: #2fc49c;
-  --fringe-2: #ee6aa0;
-  --fringe-3: #7a62ee;
-  --fringe-vivid: linear-gradient(90deg, var(--fringe-1), var(--fringe-2) 50%, var(--fringe-3));
+  --ground: var(--jacket-day);
+  --on-ground: var(--ink);
+  --on-ground-muted: rgb(22 19 15 / 0.78);
+  --on-ground-line: rgb(22 19 15 / 0.24);
+
+  --background: var(--paper);
+  --card: var(--paper);
+  --mist: #f1f0ee;
+  --foreground: var(--ink);
+  --muted-foreground: #5d5850; /* 6.9:1 on paper */
+  --border: #dedbd6;
 
   --up: #0b7a53; /* 5.3:1 */
   --down: #c0344e; /* 5.4:1 */
 
-  --shadow-soft: 0 1px 2px rgb(32 42 58 / 0.04), 0 8px 20px -10px rgb(32 42 58 / 0.12);
-  --shadow-lift: 0 2px 4px rgb(32 42 58 / 0.05), 0 16px 32px -14px rgb(32 42 58 / 0.18);
-  --glass: rgb(255 255 255 / 0.78);
-
-  /* bklit chart theme (read by components/charts/*) */
+  /* chart theme (read by components/charts/*) */
   --chart-background: var(--card);
   --chart-foreground: var(--foreground);
   --chart-foreground-muted: var(--muted-foreground);
   --chart-label: var(--muted-foreground);
   --chart-line-primary: var(--foreground);
   --chart-line-secondary: var(--muted-foreground);
-  --chart-crosshair: var(--violet-edge);
+  --chart-crosshair: var(--foreground);
   --chart-grid: var(--border);
   --chart-brush-border: var(--border);
-  --chart-indicator-color: var(--violet-ink);
-  --chart-indicator-secondary-color: var(--violet-edge);
-  --chart-tooltip-background: var(--glass);
+  --chart-indicator-color: var(--foreground);
+  --chart-indicator-secondary-color: var(--muted-foreground);
+  --chart-tooltip-background: var(--card);
   --chart-tooltip-foreground: var(--foreground);
   --chart-tooltip-muted: var(--muted-foreground);
   --chart-marker-background: var(--mist);
@@ -103,35 +107,24 @@
   --chart-segment-background: var(--mist);
   --chart-segment-line: var(--border);
   --chart-1: var(--foreground);
-  --chart-2: var(--violet-ink);
-  --chart-3: var(--violet-edge);
-  --chart-4: #7fcfb9;
-  --chart-5: #f19ab9;
+  --chart-2: var(--jacket-day);
+  --chart-3: var(--muted-foreground);
+  --chart-4: var(--up);
+  --chart-5: var(--down);
 }
 
 :root[data-theme="dark"] {
-  --background: #0e131a; /* night cloud */
-  --card: #141a23;
-  --mist: #1a212b;
-  --foreground: #e7ebf0;
-  --muted-foreground: #97a1ae; /* 7.1:1 on ground */
-  --border: #252d39;
-
-  --mint: #7fd6c0;
-  --rose: #f3a3c2;
-  --violet: #b3a6ff;
-  --violet-ink: #b8acff;
-  --violet-edge: #8b7ce6;
-  --fringe-1: #5fe0bd;
-  --fringe-2: #ff8fbb;
-  --fringe-3: #a594ff;
-
+  --paper: #171512;
+  --ground: var(--jacket-night);
+  --on-ground: #ffffff;
+  --on-ground-muted: rgb(255 255 255 / 0.78);
+  --on-ground-line: rgb(255 255 255 / 0.24);
+  --mist: #24211d;
+  --foreground: #f6f3ed;
+  --muted-foreground: #aaa399;
+  --border: #37332d;
   --up: #4cd49a;
   --down: #ff7d90;
-
-  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 24px -12px rgb(0 0 0 / 0.55);
-  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.35), 0 18px 36px -14px rgb(0 0 0 / 0.65);
-  --glass: rgb(20 26 35 / 0.8);
   color-scheme: dark;
 }
 
@@ -141,18 +134,19 @@
   }
   html {
     -webkit-text-size-adjust: 100%;
+    background: var(--ground);
+    scrollbar-color: var(--on-ground) transparent;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
   }
   :focus-visible {
-    outline: 2px solid var(--violet-ink);
-    outline-offset: 2px;
-    border-radius: 6px;
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
   }
   ::selection {
-    background: var(--violet);
-    color: #2a313a;
+    background: var(--ink);
+    color: var(--jacket-day);
   }
 }
 
@@ -163,59 +157,57 @@
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  /* The thin display voice. */
+  /* Signage: the condensed Chicago face, for prices and statements only. */
   .display {
-    font-weight: 200;
-    letter-spacing: -0.03em;
-    line-height: 1;
+    font-family: var(--font-display);
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    line-height: 0.86;
   }
 
-  /* 1px fringe on the top edge of the live / active surface. */
-  .fringe-top {
-    position: relative;
+  /* A 45 degree cut corner. Browsers without corner-shape get a square one. */
+  .cut {
+    border-radius: 0;
   }
-  .fringe-top::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 1px;
-    background: var(--fringe-vivid);
-    border-radius: inherit;
-    pointer-events: none;
+  @supports (corner-shape: bevel) {
+    .cut {
+      border-radius: var(--cut, 10px);
+      corner-shape: bevel;
+    }
   }
 
-  /* 1px fringe on the bottom edge (underside of the live line panel, active nav). */
-  .fringe-bottom {
-    position: relative;
-  }
-  .fringe-bottom::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    height: 1px;
-    background: var(--fringe-vivid);
-    pointer-events: none;
-  }
-
-  /* The active nav fringe sits ON the header's bottom hairline, not above it. */
-  .nav-fringe::after {
-    bottom: -1px;
+  /* The ticket's stub: a column torn off along punched holes. */
+  .stub {
+    @variant lg {
+      position: relative;
+      &::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -2rem;
+        width: 8px;
+        background: radial-gradient(circle, var(--ground) 3px, transparent 3.6px) center / 8px 16px repeat-y;
+      }
+    }
   }
 
-  /* A chart measures itself on the client; until it paints, hold its space. */
+  /* Heavy ink rule that opens a block of live pipeline data. */
+  .rule-live {
+    border-top: 3px solid var(--foreground);
+  }
+
   .chart-slot:not(:has(svg)) {
     background: var(--mist);
-    border-radius: var(--radius-md);
     animation: skeleton-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
-
   .skeleton {
     background: var(--mist);
-    border-radius: 6px;
     animation: skeleton-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
 
   .scroll-x {
+    position: relative; /* contains the sr-only text inside, which would widen the page */
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -225,129 +217,367 @@
 }
 
 @layer components {
-  /* Pill control with a neutral 1px hairline; violet when active.
-     The iridescent fringe is reserved for surfaces showing live pipeline data. */
+  .pill,
+  .segmented,
+  .segmented > button,
+  .surface,
+  .sheet {
+    border-radius: 0;
+  }
+  @supports (corner-shape: bevel) {
+    .pill,
+    .segmented,
+    .segmented > button {
+      border-radius: 9px;
+      corner-shape: bevel;
+    }
+    .surface {
+      border-radius: 14px;
+      corner-shape: bevel;
+    }
+    .sheet {
+      border-radius: clamp(20px, 4vw, 56px);
+      corner-shape: bevel;
+    }
+  }
+
+  /* Buttons are solid ink; the quiet one is an ink outline. */
   .pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.4rem;
-    min-height: 2.25rem;
-    padding: 0 1rem;
-    border-radius: 999px;
-    border: 1px solid transparent;
-    background:
-      linear-gradient(var(--card), var(--card)) padding-box,
-      linear-gradient(var(--border), var(--border)) border-box;
-    color: var(--foreground);
-    font-size: 0.875rem;
-    box-shadow: var(--shadow-soft);
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 1.25rem;
+    border: 2px solid var(--foreground);
+    background: var(--foreground);
+    color: var(--background);
+    font-size: 0.9375rem;
+    font-weight: 500;
     transition:
-      box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
-      background 200ms;
-  }
-  .pill-sm {
-    min-height: 2rem;
-    padding: 0 0.875rem;
-    font-size: 0.8125rem;
-    box-shadow: none;
+      background-color 180ms,
+      color 180ms;
   }
   .pill:hover {
-    box-shadow: var(--shadow-lift);
+    background: transparent;
+    color: var(--foreground);
+  }
+  .pill-sm {
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    font-size: 0.8125rem;
+    border-width: 1.5px;
+  }
+  .pill-quiet {
+    background: transparent;
+    color: var(--foreground);
+  }
+  .pill-quiet:hover {
+    background: var(--foreground);
+    color: var(--background);
   }
   .pill:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-    box-shadow: none;
   }
-  .pill[aria-pressed="true"],
-  .pill[data-active="true"] {
-    background:
-      linear-gradient(var(--card), var(--card)) padding-box,
-      linear-gradient(var(--violet-edge), var(--violet-edge)) border-box;
+  .on-ground .pill {
+    border-color: var(--on-ground);
+    background: var(--on-ground);
+    color: var(--ground);
+  }
+  .on-ground .pill-quiet,
+  .on-ground .pill:hover {
+    background: transparent;
+    color: var(--on-ground);
+  }
+  .on-ground .pill-quiet:hover {
+    background: var(--on-ground);
+    color: var(--ground);
   }
 
-  /* Segmented control: a mist track, the active segment lifts onto a pill. */
   .segmented {
     display: inline-flex;
     gap: 2px;
     padding: 3px;
-    border-radius: 999px;
     background: var(--mist);
   }
   .segmented > button {
-    min-height: 2rem;
+    min-height: 2.25rem;
     min-width: 2.75rem;
     padding: 0 0.75rem;
-    border-radius: 999px;
-    border: 1px solid transparent;
     font-size: 0.8125rem;
     color: var(--muted-foreground);
     font-variant-numeric: tabular-nums;
-    transition:
-      color 150ms,
-      box-shadow 200ms;
+    transition: color 150ms;
   }
   .segmented > button:hover {
     color: var(--foreground);
   }
   .segmented > button[aria-pressed="true"] {
-    color: var(--foreground);
+    background: var(--foreground);
+    color: var(--background);
     font-weight: 500;
-    background:
-      linear-gradient(var(--card), var(--card)) padding-box,
-      linear-gradient(90deg, var(--violet-edge), var(--violet)) border-box;
-    box-shadow: var(--shadow-soft);
-  }
-  .segmented > button:disabled {
-    opacity: 0.5;
   }
 
-  /* Surfaces: white on cloud, separated by a hairline and a low soft shadow. */
+  /* A ticket on the desk. */
   .surface {
     background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-soft);
+    border: 1.5px solid var(--foreground);
   }
 
-  /* The live dot: violet core with a fringe halo that breathes. */
-  .live-dot {
-    position: relative;
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    flex: none;
-    border-radius: 999px;
-    background: var(--violet-ink);
+  /* The big order ticket the working pages are printed on. */
+  .sheet {
+    background: var(--background);
+    color: var(--foreground);
   }
-  .live-dot::after {
-    content: "";
-    position: absolute;
-    inset: -3px;
-    border-radius: 999px;
-    border: 1px solid var(--violet);
-    animation: live-breathe 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+
+  /* An octagon: filled while trades arrive, hollow when they stop. */
+  .live-dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    flex: none;
+    background: currentColor;
+    clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
   }
   .live-dot[data-state="idle"] {
-    background: var(--muted-foreground);
-  }
-  .live-dot[data-state="idle"]::after {
-    display: none;
+    background: radial-gradient(circle, transparent 3px, currentColor 3.6px);
   }
 
-  /* Section heading used across the page (no eyebrow labels anywhere). */
   .heading {
-    font-size: 1.25rem;
-    font-weight: 300;
-    letter-spacing: -0.015em;
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.005em;
     color: var(--foreground);
   }
   .caption {
-    font-size: 0.75rem;
-    line-height: 1.1rem;
+    font-size: 0.8125rem;
+    line-height: 1.2rem;
     color: var(--muted-foreground);
   }
+  .on-ground .caption {
+    color: var(--on-ground-muted);
+  }
+}
+
+/*
+ * Safari and Firefox don't draw bevelled corners yet, so there they are clipped.
+ * Clipping also cuts the border away, so ::after draws the four diagonal edges.
+ */
+@supports not (corner-shape: bevel) {
+  .cut,
+  .pill,
+  .segmented,
+  .segmented > button,
+  .surface,
+  .sheet {
+    --c: var(--cut, 10px);
+    clip-path: polygon(
+      var(--c) 0, calc(100% - var(--c)) 0, 100% var(--c), 100% calc(100% - var(--c)),
+      calc(100% - var(--c)) 100%, var(--c) 100%, 0 calc(100% - var(--c)), 0 var(--c)
+    );
+  }
+  .pill,
+  .segmented,
+  .segmented > button {
+    --c: 9px;
+  }
+  .surface {
+    --c: 14px;
+  }
+  .sheet {
+    --c: clamp(20px, 4vw, 56px);
+  }
+  .cut:not(img, .absolute),
+  .pill,
+  .surface {
+    position: relative;
+  }
+  .cut::after,
+  .pill::after,
+  .surface::after {
+    --at: calc(var(--c) * 0.7071);
+    --to: calc(var(--at) + var(--edge-width, 2px));
+    --line: var(--edge, var(--foreground)) var(--at) var(--to), transparent var(--to);
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--edge-width, 2px));
+    pointer-events: none;
+    background:
+      linear-gradient(135deg, var(--line)) top left, linear-gradient(225deg, var(--line)) top right,
+      linear-gradient(315deg, var(--line)) bottom right, linear-gradient(45deg, var(--line)) bottom left;
+    background-size: calc(var(--c) * 2) calc(var(--c) * 2);
+    background-repeat: no-repeat;
+  }
+  .surface::after,
+  .pill-sm::after {
+    --edge-width: 1.5px;
+  }
+  .on-ground .cut,
+  .on-ground .pill {
+    --edge: var(--on-ground);
+  }
+  /* A clipped element hides an outline drawn outside it. */
+  :is(.cut, .pill, .segmented > button):focus-visible {
+    outline-offset: -6px;
+  }
+}
+
+/* ---- The pit --------------------------------------------------------------- */
+
+/* The next jacket opening over the current one, as an octagon. */
+#wipe {
+  --r: 0vmax;
+  --k: calc(var(--r) * 0.4142);
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  visibility: hidden;
+  clip-path: polygon(
+    calc(var(--x) - var(--k)) calc(var(--y) - var(--r)), calc(var(--x) + var(--k)) calc(var(--y) - var(--r)),
+    calc(var(--x) + var(--r)) calc(var(--y) - var(--k)), calc(var(--x) + var(--r)) calc(var(--y) + var(--k)),
+    calc(var(--x) + var(--k)) calc(var(--y) + var(--r)), calc(var(--x) - var(--k)) calc(var(--y) + var(--r)),
+    calc(var(--x) - var(--r)) calc(var(--y) + var(--k)), calc(var(--x) - var(--r)) calc(var(--y) - var(--k))
+  );
+}
+
+.story {
+  /* The full screen, so nothing shows under it when a phone browser tucks its toolbar away. */
+  --stage: 100lvh;
+  position: relative;
+  height: 560svh;
+  color: var(--on-ground);
+}
+.story-stage {
+  position: sticky;
+  top: 0;
+  height: var(--stage);
+  overflow: hidden;
+}
+
+/* As wide as the page allows (`--fit` is its width in ems), but never tall enough to touch the pit. */
+.giant {
+  font-size: min(calc((100vw - 2 * var(--gutter)) / var(--fit)), 31svh);
+}
+.giant,
+.roll {
+  --number-flow-mask-height: 0.06em;
+  --number-flow-mask-width: 0.05em;
+}
+
+/* Statements run the width of the page, in the clear air above the model. */
+.chapter {
+  position: absolute;
+  top: 5rem;
+  left: var(--gutter);
+  right: var(--gutter);
+  pointer-events: none;
+}
+.chapter h2 {
+  font-size: clamp(3.75rem, 12vw, 17rem);
+}
+.chapter p {
+  margin-top: clamp(1.25rem, 2.6vw, 3.5rem);
+  max-width: 35rem;
+  font-size: clamp(1rem, 1.25vw, 1.25rem);
+  line-height: 1.5;
+}
+@media (min-width: 1024px) {
+  .chapter-side {
+    top: 50%;
+    right: auto;
+    width: 34vw;
+    translate: 0 -50%;
+  }
+  .chapter-side h2 {
+    font-size: 9.2vw;
+  }
+}
+
+.pit-labels {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* A leader from the label to its step; the candle shot needs none. */
+.pit-labels > span::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 1.25rem;
+  height: 2px;
+  background: var(--ink);
+  opacity: var(--lead, 1);
+}
+.pit-labels > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0.2rem 0.5rem;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Hidden until the scroll timeline reveals them. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-webgl="off"]) .chapter :is(h2 > span, p) {
+    visibility: hidden;
+  }
+}
+.story {
+  @variant still {
+    height: auto;
+  }
+}
+.story-stage {
+  @variant still {
+    position: relative;
+    height: auto;
+    padding-top: 100svh;
+  }
+}
+.story-stage canvas {
+  @variant still {
+    height: calc(100svh - 2px);
+  }
+}
+.hero-foot {
+  @variant still {
+    top: 100svh;
+    bottom: auto;
+    translate: 0 -100%;
+  }
+}
+.chapter {
+  @variant still {
+    position: static;
+    width: auto;
+    margin: 5rem var(--gutter);
+    translate: none;
+    @media (min-width: 768px) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+      grid-template-rows: auto 1fr;
+      column-gap: 4rem;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .chart-slot:not(:has(svg)) {
+    animation: none;
+  }
+}
+
+:root {
+  --gutter: clamp(1rem, 2.4vw, 2.5rem);
 }
 
 @keyframes skeleton-pulse {
@@ -356,23 +586,3 @@
   }
 }
 
-@keyframes live-breathe {
-  0% {
-    transform: scale(0.6);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1.6);
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .live-dot::after {
-    animation: none;
-    opacity: 0.6;
-  }
-  .skeleton {
-    animation: none;
-  }
-}

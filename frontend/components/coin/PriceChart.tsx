@@ -45,13 +45,14 @@ const INTERVALS: { value: CandleInterval; limit: number; stepMs: number }[] = [
 
 type Point = OHLCDataPoint & { volume?: number; trades?: number };
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const dayFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const fullFmt = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
   hour: "2-digit",
   minute: "2-digit",
+  hourCycle: "h23",
 });
 const fmtClock = (d: Date) => timeFmt.format(d);
 const fmtDay = (d: Date) => dayFmt.format(d);
@@ -160,7 +161,7 @@ function PriceChartImpl({ symbol, coinId, initialOhlc, liveCandle, height = 236 
     : `CoinGecko OHLC · ${PERIOD_CONFIG[period].grain}`;
 
   return (
-    <section aria-label="Candlestick chart" className={tracked ? "fringe-top pt-5" : "border-t pt-5"}>
+    <section aria-label="Candlestick chart" className={tracked ? "rule-live pt-4" : "border-t pt-5"}>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="heading">Candles</h2>
@@ -225,7 +226,7 @@ function PriceChartImpl({ symbol, coinId, initialOhlc, liveCandle, height = 236 
             animationDuration={600}
           >
             <Grid horizontal numTicksRows={4} strokeDasharray="2 4" />
-            <Candlestick positiveFill="var(--up)" negativeFill="var(--down)" />
+            <Candlestick positiveFill="var(--up)" negativeFill="var(--down)" hollowPositive />
             <YAxis orientation="right" numTicks={4} bottomInset={14} formatValue={(v) => fmtPrice(v)} />
             <XAxis
               numTicks={5}
@@ -253,7 +254,7 @@ function recentRun<T extends { date: Date }>(pts: T[], maxGapMs: number): T[] {
 
 function ChartNote({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-full items-center justify-center rounded-[var(--radius-md)] bg-mist px-6 text-center text-sm text-muted-foreground">
+    <div className="flex h-full items-center justify-center bg-mist px-6 text-center text-sm text-muted-foreground">
       <p className="max-w-md">{children}</p>
     </div>
   );

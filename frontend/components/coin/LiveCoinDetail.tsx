@@ -3,8 +3,9 @@
 import { LivePriceChart, useLiveWindow } from "@/components/coin/LivePriceChart";
 import { LiveProvenance, PriceHero } from "@/components/coin/PriceHero";
 import { PriceChart } from "@/components/coin/PriceChart";
+import { useJacket } from "@/lib/use-jacket";
 import type { CoinDetail } from "@/lib/coingecko";
-import { useLiveTrades, useNowSeconds } from "@/lib/ws";
+import { useLiveTrades, useNowSeconds, useSettled } from "@/lib/ws";
 
 interface LiveCoinDetailProps {
   coinId: string;
@@ -32,9 +33,10 @@ const cgChange = (coin: CoinDetail) => coin.market_data.price_change_percentage_
 function TrackedDetail({ coin, symbol }: LiveCoinDetailProps & { symbol: string }) {
   const { status, latestBySymbol, series } = useLiveTrades(symbol);
   const now = useNowSeconds();
+  useJacket(symbol);
   const pts = series[symbol] ?? [];
   const last = useLiveWindow(symbol, pts).data.at(-1); // newest seeded or streamed trade
-  const price = last?.value ?? latestBySymbol[symbol]?.close ?? coin.market_data.current_price.usd;
+  const price = useSettled(last?.value ?? latestBySymbol[symbol]?.close ?? coin.market_data.current_price.usd);
 
   return (
     <div className="space-y-7">

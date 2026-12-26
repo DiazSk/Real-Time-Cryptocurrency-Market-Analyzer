@@ -1,13 +1,19 @@
 import type { Metadata } from "next";
-import { Onest } from "next/font/google";
+import { Big_Shoulders, Onest } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import { Header } from "@/components/Header";
+import { SmoothScroll } from "@/components/SmoothScroll";
 
-// Onest: open, humanist-geometric shapes that stay airy at 200, the closest free
-// match to the board's thin display voice. Variable 100-900 (one file serves the
-// 200 price and the 400/500 body) and, unlike Albert Sans, it ships real tabular
-// figures (tnum), so the rolling price never jitters.
+// Signage. Drawn for the City of Chicago, where the trading pits were.
+const shoulders = Big_Shoulders({
+  variable: "--font-shoulders",
+  subsets: ["latin"],
+  axes: ["opsz"],
+  display: "swap",
+});
+
+// Reading and tables. Ships real tabular figures (tnum), so prices never jitter.
 const onest = Onest({
   variable: "--font-onest",
   subsets: ["latin"],
@@ -31,11 +37,13 @@ export default function RootLayout({
 }>) {
   return (
     // suppressHydrationWarning: THEME_SCRIPT sets data-theme before React hydrates.
-    <html lang="en" className={`${onest.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="en" className={`${onest.variable} ${shoulders.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="flex min-h-full flex-col">
+        <div id="wipe" aria-hidden />
+        <SmoothScroll />
         <Providers>
           <Header />
           {children}

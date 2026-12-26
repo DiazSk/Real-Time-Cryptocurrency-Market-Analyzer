@@ -21,6 +21,8 @@ export interface CandlestickProps {
   positiveFill?: string;
   /** Fill for negative candles. Color or url(#gradient). Default: red */
   negativeFill?: string;
+  /** Draw rising bodies as outlines, so direction doesn't rest on colour. Default: false */
+  hollowPositive?: boolean;
   /** Optional pattern URL for body only (e.g. url(#pattern)). When set, body is drawn solid first, then pattern overlaid and masked to the body rect. */
   bodyPatternPositive?: string;
   /** Optional pattern URL for negative candle body. */
@@ -44,6 +46,7 @@ interface CandleGeometry {
   wickHeight: number;
   wickLeft: number;
   bodySolidFill: string;
+  bodyFill: string;
   wickFill: string;
   bodyPattern?: string;
   insideStrokeWidth: number;
@@ -64,7 +67,8 @@ function computeGeometries(
   negativeFill: string,
   bodyPatternPositive: string | undefined,
   bodyPatternNegative: string | undefined,
-  insideStrokeWidth: number
+  insideStrokeWidth: number,
+  hollowPositive: boolean
 ): CandleGeometry[] {
   return renderData.map((d) => {
     const date = xAccessor(d);
@@ -99,6 +103,7 @@ function computeGeometries(
       wickHeight,
       wickLeft: centerX - WICK_WIDTH / 2,
       bodySolidFill,
+      bodyFill: hollowPositive && isPositive ? "var(--chart-background)" : bodySolidFill,
       wickFill: hasPatternOverlay ? bodySolidFill : fill,
       bodyPattern: hasPatternOverlay ? bodyPattern : undefined,
       insideStrokeWidth,
@@ -140,6 +145,7 @@ const CandlestickBody = memo(function CandlestickBody({
     bodyHeight,
     candleWidth,
     bodySolidFill,
+    bodyFill,
     bodyPattern,
     insideStrokeWidth,
   } = geometry;
@@ -154,12 +160,12 @@ const CandlestickBody = memo(function CandlestickBody({
         y={wickTop}
       />
       <rect
-        fill={bodySolidFill}
+        fill={bodyFill}
         height={bodyHeight}
         rx={1}
         ry={1}
         stroke={bodySolidFill}
-        strokeWidth={1}
+        strokeWidth={1.5}
         width={candleWidth}
         x={bodyLeft}
         y={bodyTop}
@@ -261,13 +267,13 @@ function AnimatedCandle({
       />
       <motion.rect
         animate={{ scaleY: 1 }}
-        fill={geometry.bodySolidFill}
+        fill={geometry.bodyFill}
         height={geometry.bodyHeight}
         initial={{ scaleY: 0 }}
         rx={1}
         ry={1}
         stroke={geometry.bodySolidFill}
-        strokeWidth={1}
+        strokeWidth={1.5}
         style={{ transformOrigin: bodyOrigin }}
         transition={t}
         width={geometry.candleWidth}
@@ -300,6 +306,7 @@ export function Candlestick({
   bodyPatternPositive,
   bodyPatternNegative,
   insideStrokeWidth = 0,
+  hollowPositive = false,
   fadedOpacity = 0.3,
   showHoverFade = true,
 }: CandlestickProps) {
@@ -332,7 +339,8 @@ export function Candlestick({
         negativeFill,
         bodyPatternPositive,
         bodyPatternNegative,
-        insideStrokeWidth
+        insideStrokeWidth,
+        hollowPositive
       ),
     [
       data,
@@ -345,6 +353,7 @@ export function Candlestick({
       bodyPatternPositive,
       bodyPatternNegative,
       insideStrokeWidth,
+      hollowPositive,
     ]
   );
 
@@ -375,7 +384,8 @@ export function Candlestick({
         negativeFill,
         bodyPatternPositive,
         bodyPatternNegative,
-        insideStrokeWidth
+        insideStrokeWidth,
+        hollowPositive
       )[0] ?? null
     );
   }, [
@@ -390,6 +400,7 @@ export function Candlestick({
     bodyPatternPositive,
     bodyPatternNegative,
     insideStrokeWidth,
+    hollowPositive,
   ]);
 
   const defaultEnter: Transition = {

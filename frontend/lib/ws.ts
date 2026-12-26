@@ -181,19 +181,38 @@ const MAX_POINTS = 500;
  * price and a rolling buffer of trade points for every symbol on the stream, so
  * switching symbols shows a line immediately instead of starting empty.
  */
-export function useLiveTrades(symbol: string) {
+export function useLiveTrades(symbol: string, onTrade?: (trade: TradeFrame) => void) {
   const [series, setSeries] = useState<Record<string, LivePoint[]>>({});
 
   const socket = useCryptoSocket(symbol, {
-    onTrade: (t) =>
+    onTrade: (t) => {
+      onTrade?.(t);
       setSeries((prev) => {
         const pts = prev[t.symbol] ?? [];
         const next = [...pts, { time: t.time, value: t.price }];
         return { ...prev, [t.symbol]: next.length > MAX_POINTS ? next.slice(-MAX_POINTS) : next };
-      }),
+      });
+    },
   });
 
   return { ...socket, series };
+}
+
+/**
+ * The latest value, handed over at most every `ms`. In a rush there are dozens of
+ * trades a second; digits that never stop rolling can't be read.
+ */
+export function useSettled<T>(value: T, ms = 1500) {
+  const [shown, setShown] = useState(value);
+  const latest = useRef(value);
+  useEffect(() => {
+    latest.current = value;
+  }, [value]);
+  useEffect(() => {
+    const id = setInterval(() => setShown(latest.current), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return shown;
 }
 
 /** Wall-clock seconds, re-rendering every `ms`. For "updated 2 s ago" lines. */
