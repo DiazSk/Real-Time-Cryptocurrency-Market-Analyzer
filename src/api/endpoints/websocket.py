@@ -100,9 +100,11 @@ class ConnectionManager:
         if not targets:
             return
 
+        text = json.dumps(message, separators=(",", ":"))  # once, not once per client
+
         async def _send(connection):
             try:
-                await asyncio.wait_for(connection.send_json(message), timeout=self.SEND_TIMEOUT_SECONDS)
+                await asyncio.wait_for(connection.send_text(text), timeout=self.SEND_TIMEOUT_SECONDS)
                 return None
             except Exception as e:
                 logger.error(f"Error broadcasting to client: {e}")

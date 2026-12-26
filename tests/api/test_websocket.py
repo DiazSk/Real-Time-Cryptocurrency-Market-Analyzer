@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 
 from src.api.endpoints.websocket import ConnectionManager
@@ -10,17 +11,17 @@ class FakeWebSocket:
         self.sent = []
         self.closed = False
 
-    async def send_json(self, message):
-        self.sent.append(message)
+    async def send_text(self, text):
+        self.sent.append(json.loads(text))
 
     async def close(self):
         self.closed = True
 
 
 class HangingWebSocket(FakeWebSocket):
-    """Never resolves send_json — stands in for a stalled client."""
+    """Never finishes sending — stands in for a stalled client."""
 
-    async def send_json(self, message):
+    async def send_text(self, text):
         await asyncio.sleep(10)
 
 

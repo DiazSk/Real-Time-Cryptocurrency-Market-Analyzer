@@ -150,7 +150,7 @@ services:
   api:
     <<: *python
     container_name: api
-    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--ws-per-message-deflate", "false"]
     environment: *app-env
     ports:
       - "8000:8000"
