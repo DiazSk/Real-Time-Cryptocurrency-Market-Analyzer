@@ -48,7 +48,8 @@ def send_errors_now():
 def flink_running():
     try:
         jobs = httpx.get("http://localhost:8082/jobs/overview", timeout=3).json()["jobs"]
-        return any(j["state"] == "RUNNING" for j in jobs)
+        # The job's own state turns RUNNING before any task is deployed, so count the tasks.
+        return any(j["tasks"]["running"] == j["tasks"]["total"] > 0 for j in jobs)
     except (httpx.HTTPError, KeyError, ValueError):
         return False
 
@@ -62,10 +63,18 @@ async def rows_since(ts):
 
 
 async def wait_recovered(t_cleared):
-    """First moment a trade ingested after the fault was cleared is in raw_trades (the whole path works)."""
+    """First moment every Flink task runs and a trade ingested since then is in raw_trades.
+
+    Trades alone prove nothing: a TaskManager keeps writing for a while after its JobManager died.
+    """
     deadline = time.monotonic() + RECOVERY_TIMEOUT_S
+    running_since = None
     while time.monotonic() < deadline:
-        if await rows_since(t_cleared):
+        if not flink_running():
+            running_since = None
+        elif running_since is None:
+            running_since = max(utcnow(), t_cleared)
+        elif await rows_since(running_since):
             return utcnow()
         await asyncio.sleep(1)
     return None

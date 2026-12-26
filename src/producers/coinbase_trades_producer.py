@@ -216,7 +216,8 @@ class CoinbaseTradeProducer:
 
     async def stream_once(self) -> None:
         """Connect, subscribe, and publish trades until the connection drops."""
-        async with connect(self.ws_url, ping_interval=20, ping_timeout=20) as ws:
+        # A connection can go silent without closing. Coinbase never resends what it missed, so notice within 20 s.
+        async with connect(self.ws_url, ping_interval=10, ping_timeout=10) as ws:
             await ws.send(json.dumps({
                 "type": "subscribe",
                 "product_ids": sorted(self.symbol_by_product),

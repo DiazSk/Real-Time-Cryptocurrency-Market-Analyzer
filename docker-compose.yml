@@ -175,8 +175,8 @@ services:
     ports:
       - "127.0.0.1:8082:8081"
     depends_on: *data-services
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8081/jobs/overview | grep -q RUNNING"]
+    healthcheck: # the state is RUNNING before any task is deployed, so check the task counts too
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/jobs/overview | grep -q 'RUNNING.*\"created\":0,\"scheduled\":0,\"deploying\":0.*\"initializing\":0'"]
       interval: 5s
       timeout: 5s
       retries: 24
