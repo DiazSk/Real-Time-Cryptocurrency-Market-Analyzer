@@ -97,15 +97,17 @@ def rest_level(clients, seconds, base_url=API_URL):
             "latest_sources": dict(sources)}
 
 
-async def _read_trades(ws, deadline, lags_ms):
+async def _read_trades(ws, start, seconds, lags_ms):
+    """Count the trades made in [start, start + seconds): the same set for every client, whenever it
+    connected and whatever was already waiting in its buffer. Late frames get 2 s to arrive."""
     count = 0
-    while (left := deadline - time.monotonic()) > 0:
+    while (left := start + seconds + 2 - time.time()) > 0:
         try:
             raw = await asyncio.wait_for(ws.recv(), timeout=left)
         except (asyncio.TimeoutError, ConnectionClosed):
             break
         msg = json.loads(raw)
-        if msg.get("type") == "trade" and msg.get("time") is not None:
+        if msg.get("type") == "trade" and start <= float(msg.get("time") or 0) < start + seconds:
             count += 1
             lags_ms.append((time.time() - float(msg["time"])) * 1000)
     return count
@@ -117,8 +119,8 @@ async def ws_step(clients, seconds):
     )
     ok = [c for c in conns if not isinstance(c, BaseException)]
     lags_ms = []
-    deadline = time.monotonic() + seconds  # measure only once everyone is connected
-    counts = list(await asyncio.gather(*(_read_trades(c, deadline, lags_ms) for c in ok)))
+    start = time.time()  # measure only once everyone is connected
+    counts = list(await asyncio.gather(*(_read_trades(c, start, seconds, lags_ms) for c in ok)))
     await asyncio.gather(*(c.close() for c in ok), return_exceptions=True)
     counts += [0] * (clients - len(ok))  # a client that never connected received nothing
     ratios = delivery_ratios(counts)
