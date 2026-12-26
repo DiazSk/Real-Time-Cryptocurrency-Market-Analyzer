@@ -7,11 +7,12 @@
  * immediately rather than silently exposing process.env to the browser bundle.
  *
  * Caching is delegated to Next.js ISR (`fetch(url, { next: { revalidate } })`).
- * The browser never makes a CoinGecko request; the Next.js server caches and
- * serves stale-while-revalidate.
+ * The browser never asks CoinGecko for data (coin icons
+ * do load from its image host); the Next.js server caches and serves stale-while-revalidate.
  */
 import "server-only";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
 const BASE_URL = process.env.COINGECKO_BASE_URL ?? "https://api.coingecko.com/api/v3";
 const API_KEY = process.env.COINGECKO_API_KEY ?? "";
@@ -77,8 +78,6 @@ async function request<T>(url: string, path: string, headers: HeadersInit, reval
 
   if (res.status === 404) notFound();
   if (!res.ok) {
-    // Don't include the URL in the message because it may contain the api key in headers we control;
-    // still keep the path so logs are actionable.
     throw new Error(`CoinGecko ${path} failed: HTTP ${res.status} ${res.statusText}`);
   }
 
@@ -111,11 +110,12 @@ export type CoinDetail = {
 
 export const getTop = () =>
   cgFetch<MarketCoin[]>("/coins/markets", { revalidate: 120, params: { vs_currency: "usd", order: "market_cap_desc", per_page: 100, sparkline: true, price_change_percentage: "1h,24h,7d" } });
-export const getGlobal = () => cgFetch<GlobalStats>("/global", { revalidate: 120 });
+// cache(): a page and its metadata both need these, and fetch doesn't share a request that has a signal.
+export const getGlobal = cache(() => cgFetch<GlobalStats>("/global", { revalidate: 120 }));
 export const getTrending = () => cgFetch<Trending>("/search/trending", { revalidate: 300 });
 export const getCategories = () => cgFetch<Category[]>("/coins/categories", { revalidate: 600, params: { order: "market_cap_desc" } });
-export const getCoin = (id: string) =>
-  cgFetch<CoinDetail>(`/coins/${encodeURIComponent(id)}`, { revalidate: 120, params: { localization: false, tickers: true, community_data: false, developer_data: false, sparkline: true } });
+export const getCoin = cache((id: string) =>
+  cgFetch<CoinDetail>(`/coins/${encodeURIComponent(id)}`, { revalidate: 120, params: { localization: false, tickers: true, community_data: false, developer_data: false, sparkline: true } }));
 /** One price a day for a year: [epoch ms, price]. */
 export const getYear = (id: string) =>
   cgFetch<{ prices: [number, number][] }>(`/coins/${encodeURIComponent(id)}/market_chart`, { revalidate: 3600, params: { vs_currency: "usd", days: 365, interval: "daily" } });

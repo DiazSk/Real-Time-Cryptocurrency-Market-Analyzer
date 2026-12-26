@@ -60,7 +60,7 @@ export async function getWorld(): Promise<World | null> {
 const IMPOSSIBLE = new Set(["CoinUp.io"]);
 
 /** The biggest markets by dollar volume, only where this coin is the one being bought and sold. */
-export function rankExchanges(d: Pick<CoinDetail, "tickers" | "symbol" | "market_data">): Exchange[] {
+function rankExchanges(d: Pick<CoinDetail, "tickers" | "symbol" | "market_data">): Exchange[] {
   const total = d.market_data.total_volume.usd ?? Infinity;
   const best = new Map<string, Exchange>();
   for (const t of d.tickers) {

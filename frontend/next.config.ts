@@ -8,12 +8,6 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: "/coins", destination: "/#wider", permanent: false }];
   },
-  images: {
-    remotePatterns: [
-      { protocol: "https", hostname: "assets.coingecko.com" },
-      { protocol: "https", hostname: "coin-images.coingecko.com" },
-    ],
-  },
 };
 
 export default nextConfig;

@@ -5,7 +5,7 @@ import { fetchYear } from "@/lib/actions";
 import { type ChartView, drawChart, drawLine, glide, glideFrom, pad, plotOf, settle } from "@/lib/chart";
 import { bySymbol } from "@/lib/coins";
 import * as feed from "@/lib/feed";
-import { clock, date, usd } from "@/lib/format";
+import { clock, date, localDate, usd } from "@/lib/format";
 import { gsap } from "@/lib/motion";
 import css from "./site.module.css";
 
@@ -20,15 +20,19 @@ export function PriceBoard({ id, s, week, updated, now }: { id: string; s?: stri
   const [range, setRange] = useState<Range>(s ? "live" : "week");
   const [year, setYear] = useState<Point[] | "loading" | "none" | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ range, week, year, now, hover: null as null | { x: number; y: number } });
+  const live = useRef({ range, week, year, now, asked: range, hover: null as null | { x: number; y: number } });
   useLayoutEffect(() => { Object.assign(live.current, { range, week, year, now }); });
 
   const choose = async (r: Range) => {
-    if (r === "year" && !Array.isArray(year)) {
-      setYear("loading");
-      const answer = await fetchYear(id).catch(() => null);
-      setYear(answer?.length ? answer : "none");
-      if (!answer?.length) return;
+    live.current.asked = r;
+    if (!Array.isArray(year)) {
+      setYear(r === "year" ? "loading" : null);
+      if (r === "year") {
+        const answer = await fetchYear(id).catch(() => null), wanted = live.current.asked === "year";
+        if (answer?.length) setYear(answer);
+        else if (wanted) setYear("none");
+        if (!wanted || !answer?.length) return; // another range was chosen meanwhile, or there is nothing to show
+      }
     }
     if (s && typeof r === "number") feed.watchLonger(s, r);
     setRange(r);
@@ -46,7 +50,7 @@ export function PriceBoard({ id, s, week, updated, now }: { id: string; s?: stri
         const n = Math.max(24, Math.min(96, Math.round(plotOf(c.width, c.height).w / (c.width < 700 ? 9 : 12))));
         const bars = feed.hasLonger(s!, range) ? feed.grouped(s!, range, n) : [];
         if (!bars.length) return el.getContext("2d")!.clearRect(0, 0, el.width, el.height);
-        const list = glide(eased, pad(bars, n), `${range}/${n}`), traded = list.filter((b) => b.trades);
+        const list = glide(eased, pad(bars, n, range), `${range}/${n}`), traded = list.filter((b) => b.trades);
         settle(view, Math.min(...traded.map((b) => b.low)), Math.max(...traded.map((b) => b.high)), String(range));
         return drawChart(el, c.width, c.height, list, view, { hover, moves: feed.moves(s!) }, range, eased.slide);
       }
@@ -61,7 +65,7 @@ export function PriceBoard({ id, s, week, updated, now }: { id: string; s?: stri
       settle(view, Math.min(...points.map((p) => p.v)), Math.max(...points.map((p) => p.v)), range);
       const isLive = range === "live";
       drawLine(el, c.width, c.height, points, isLive ? [start, at] : [points[0].t, at], view, hover,
-        (t) => (isLive ? clock(t) : range === "week" ? `${date(t)}, ${clock(t, false)}` : date(t, true)), (t) => (isLive ? clock(t) : date(t)),
+        (t) => (isLive ? clock(t) : range === "week" ? `${localDate(t)}, ${clock(t, false)}` : date(t, true)), (t) => (isLive ? clock(t) : range === "week" ? localDate(t) : date(t)),
         isLive, isLive ? bySymbol(s!).color : undefined); // over 90 seconds, red or green would flip with every trade
     };
     gsap.ticker.add(loop);

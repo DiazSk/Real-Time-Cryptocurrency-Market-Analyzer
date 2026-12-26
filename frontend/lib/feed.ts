@@ -25,7 +25,8 @@ export const isLoaded = (s: string) => book[s].loaded;
 export const today = (s: string) => day?.coins[s] ?? null;
 export const asOf = () => day?.as_of ?? "";
 /** How many hours the "24-hour" figures really cover: fewer until the pipeline has run for a day. */
-export const hoursCovered = () => (day ? Math.max(1, Math.min(24, Math.round((Date.parse(day.as_of) - Date.parse(day.since)) / 3_600_000))) : 24);
+export const minutesCovered = () => (day ? Math.min(24 * 60, Math.round((Date.parse(day.as_of) - Date.parse(day.since)) / 60_000)) : 24 * 60);
+export const hoursCovered = () => Math.max(1, Math.round(minutesCovered() / 60));
 /** False while the longer candles are on their way, so a chart can wait instead of showing half of them. */
 export const hasLonger = (s: string, minutes: number) => minutes === 1 || !!book[s].longer[minutes];
 export const grouped = (s: string, minutes: number, n: number) => group(book[s].bars, book[s].longer[minutes] ?? [], minutes, n);
@@ -45,7 +46,7 @@ export const dayRange = (s: string) => {
 /** How the coin compares with its own recent past: 1 is typical. Null until there is an hour to compare with. */
 export function reading(s: string) {
   const d = today(s);
-  if (!d?.usual_minute_trades || !d.swing_ratio) return null;
+  if (!d?.usual_minute_trades || !d.swing_ratio || minutesCovered() < 60) return null;
   return {
     trades: d.last_minute_trades,
     usual: d.usual_minute_trades,
@@ -71,7 +72,8 @@ const touch = () => { dirty = true; };
 
 /** The server's answer, so the first screen has numbers before anything is fetched here. */
 export function seed(first: Overview | null) {
-  if (first && (typeof window === "undefined" || !day || first.as_of > day.as_of)) day = first;
+  if (typeof window === "undefined") day = first; // the server outlives a request, so an old answer must not linger
+  else if (first && (!day || first.as_of > day.as_of)) day = first;
 }
 
 async function refresh() {
@@ -96,10 +98,9 @@ export function watch(s: string) {
   watched = s;
   if (!book[s].loaded) load(s).catch(() => setTimeout(() => watched === s && !book[s].loaded && watch(s), 5000));
 }
-export async function watchLonger(s: string, minutes: number) {
+export function watchLonger(s: string, minutes: number) {
   if (minutes === 1 || book[s].longer[minutes]) return;
-  book[s].longer[minutes] = await api.candles(s, minutes, 100).catch(() => []);
-  touch();
+  api.candles(s, minutes, 100).then((bars) => { book[s].longer[minutes] = bars; touch(); }, () => setTimeout(() => watched === s && watchLonger(s, minutes), 5000));
 }
 
 function hear(raw: string) {

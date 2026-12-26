@@ -5,7 +5,7 @@ import type { Move, Overview } from "@/lib/api";
 import { type ChartView, drawChart, glide, glideFrom, pad, plotOf, settle } from "@/lib/chart";
 import { bySymbol, COINS } from "@/lib/coins";
 import * as feed from "@/lib/feed";
-import { busyWord, clock, count, date, dollars, hh, jumpyWord, percent, price, short, times } from "@/lib/format";
+import { busyWord, clock, count, date, dollars, hh, jumpyWord, lastHours, percent, price, short, times } from "@/lib/format";
 import { calm, growBars, gsap, jumpTo, ScrollTrigger } from "@/lib/motion";
 import type { Stage } from "@/lib/scene";
 import { hourName, type Pattern, rhythm, usualHour } from "@/lib/week";
@@ -108,7 +108,7 @@ export function Home({ first, week, wider }: { first: Overview | null; week: Pat
       }
       if (box.width !== W || box.height !== H) { W = box.width; H = box.height; stage.current?.resize(W, H); }
       const key = `${s}${minutes}${n}`;
-      const list = glide(eased, pad(bars, n), key), traded = list.filter((b) => b.trades);
+      const list = glide(eased, pad(bars, n, minutes), key), traded = list.filter((b) => b.trades);
       settle(view, Math.min(...traded.map((b) => b.low)), Math.max(...traded.map((b) => b.high)), key);
       mx += (tx - mx) * 0.05; my += (ty - my) * 0.05;
       if (stage.current && p < 0.999) {
@@ -180,7 +180,6 @@ export function Home({ first, week, wider }: { first: Overview | null; week: Pat
             {/* Seen until the 3D chart draws its first frame, and instead of it on a device without 3D graphics. */}
             <picture data-still>
               <source media="(max-width: 720px)" srcSet="/still-tall.jpg" />
-              { }
               <img className={css.still} src="/still-wide.jpg" alt="" fetchPriority="high" />
             </picture>
             <canvas ref={stageCanvas} className={css.stage} aria-hidden="true" />
@@ -222,7 +221,7 @@ export function Home({ first, week, wider }: { first: Overview | null; week: Pat
                   <div><dt>{hours}-hour low</dt><dd>{show(range?.low)}</dd></div>
                   <div data-wide><dt>Traded, {hours} h</dt><dd>{today ? short(today.quote_volume_24h) : "–"}</dd></div>
                 </dl>
-                <CoinLink coin={coin} className={css.more} onClick={() => { place.y = scrollY; }} aria-label={`Everything about ${coin.name}`}>More<span>&nbsp;about {coin.name}</span></CoinLink>
+                <CoinLink coin={coin} className={css.more} onClick={() => { place.y = scrollY; }}>More<span>&nbsp;about {coin.name}</span></CoinLink>
               </div>
 
               <div data-panel className={css.chart}>
@@ -269,7 +268,7 @@ export function Home({ first, week, wider }: { first: Overview | null; week: Pat
                       <Dial value={r.jumpy} low="Calm" high="Restless" />
                     </div>
                     <div>
-                      <p>The price is <b className={tone(r.gap)}>{Math.abs(r.gap).toFixed(2)}% {r.gap >= 0 ? "above" : "below"}</b> the {price(r.average, now)} people paid on average over {hours} hours.</p>
+                      <p>The price is <b className={tone(r.gap)}>{Math.abs(r.gap).toFixed(2)}% {r.gap >= 0 ? "above" : "below"}</b> the {price(r.average, now)} people paid on average over the {lastHours(hours)}.</p>
                     </div>
                   </>
                 ) : <h3>{today ? `Learning what's usual for ${coin.name}. This takes about an hour of trades.` : "Waiting for the first full minute."}</h3>}
@@ -283,7 +282,7 @@ export function Home({ first, week, wider }: { first: Overview | null; week: Pat
               </div>
 
               <div data-panel className={css.moves}>
-                <h3>Unusual moves, last 24 hours</h3>
+                <h3>Unusual moves, {lastHours(hours)}</h3>
                 {moves.length ? <ul>{moves.slice(0, 6).map((m) => <MoveRow key={m.t} m={m} />)}</ul> : <p>{feed.isLoaded(s) ? `None. ${coin.name} hasn't made a sudden move.` : ""}</p>}
               </div>
             </div>

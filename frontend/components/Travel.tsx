@@ -26,6 +26,12 @@ export function Travel({ children }: { children: React.ReactNode }) {
   const step = useRef<"rest" | "covering" | "covered">("rest");
 
   useEffect(startScrolling, []);
+  // The sweep follows the page by hand: Safari tints its toolbar with the colour of a fixed layer, and keeps it.
+  useEffect(() => {
+    const follow = () => { if (step.current !== "rest") veil.current!.style.top = `${scrollY}px`; };
+    addEventListener("scroll", follow);
+    return () => removeEventListener("scroll", follow);
+  }, []);
 
   const go = (href: string, next: Look, keepScroll: boolean) => {
     if (step.current !== "rest") return;
@@ -36,15 +42,15 @@ export function Travel({ children }: { children: React.ReactNode }) {
     setLook(next);
     const el = veil.current!;
     gsap.timeline({ onComplete: () => { step.current = "covered"; leave(); } })
-      .fromTo(el, { yPercent: 101, autoAlpha: 1 }, { yPercent: 0, duration: 0.6, ease: "expo.inOut" })
+      .fromTo(el, { clipPath: "inset(100% 0 0 0)", display: "grid", top: scrollY }, { clipPath: "inset(0% 0 0 0)", duration: 0.6, ease: "expo.inOut" })
       .fromTo(el.firstElementChild, { scale: 0.6, rotate: -40 }, { scale: 1, rotate: 0, duration: 0.6, ease: "expo.out" }, 0.25);
   };
 
   useEffect(() => {
     if (loading || step.current !== "covered") return;
     gsap.timeline({ onComplete: () => { step.current = "rest"; } })
-      .to(veil.current, { yPercent: -101, duration: 0.65, ease: "expo.inOut", delay: 0.05 })
-      .set(veil.current, { autoAlpha: 0 });
+      .to(veil.current, { clipPath: "inset(0 0 100% 0)", duration: 0.65, ease: "expo.inOut", delay: 0.05 })
+      .set(veil.current, { display: "none" });
   }, [loading]);
 
   return (

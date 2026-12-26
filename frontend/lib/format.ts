@@ -17,6 +17,10 @@ export function percent(n: number | null) {
 
 export const clock = (ms: number, seconds = true) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(seconds && { second: "2-digit" }) });
 export const date = (ms: number, year = false) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...(year && { year: "numeric" }) });
+/** In the visitor's own time zone, to stand beside `clock`. Browser only: the server doesn't know the zone. */
+export const localDate = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+/** "The last hour", "the last 6 hours". */
+export const lastHours = (n: number) => (n === 1 ? "last hour" : `last ${n} hours`);
 export const ago = (ms: number) => {
   const m = Math.max(1, Math.round((Date.now() - ms) / 60_000));
   return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;

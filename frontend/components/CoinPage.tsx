@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Overview } from "@/lib/api";
 import type { Coin } from "@/lib/coins";
 import * as feed from "@/lib/feed";
-import { ago, busyWord, clock, count, date, host, jumpyWord, percent, price, short, times, units, usd } from "@/lib/format";
+import { ago, busyWord, clock, count, date, host, jumpyWord, lastHours, percent, price, short, times, units, usd } from "@/lib/format";
 import { calm, growBars, gsap } from "@/lib/motion";
 import type { CoinModel } from "@/lib/scene";
 import type { Exchange, Face, Facts } from "@/lib/world";
@@ -25,7 +25,7 @@ function Convert({ s, now, rates }: { s: string; now: number; rates: Record<stri
     <section className={css.convert} aria-label={`Convert ${s}`}>
       <label><input inputMode="decimal" value={text} onChange={(e) => setText(e.target.value.replace(/[^\d.]/g, "").slice(0, 12))} aria-label={`Amount of ${s}`} /><span>{s}</span></label>
       <div>
-        <output>{value.toLocaleString("en-US", { maximumFractionDigits: value >= 1 ? 2 : 8, minimumFractionDigits: 2 })}</output>
+        <output aria-live="off">{value.toLocaleString("en-US", { maximumFractionDigits: value >= 1 ? 2 : 8, minimumFractionDigits: 2 })}</output>
         <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Currency">{Object.keys(rates).map((c) => <option key={c} value={c}>{c.toUpperCase()}</option>)}</select>
       </div>
     </section>
@@ -121,7 +121,7 @@ function Figures({ now, low, high, avg, hours = 24, f }: { now: number; low?: nu
         </div>
       )}
       <dl>
-        {avg && <div><dt data-key="avg">Average price, {hours} hours</dt><dd>{usd(avg, now)}</dd></div>}
+        {avg && <div><dt data-key="avg">Average price, {lastHours(hours)}</dt><dd>{usd(avg, now)}</dd></div>}
         {f && (
           <>
             <div><dt>Market value</dt><dd>{f.cap ? short(f.cap) : "Unknown"}<small>{[f.rank && `Rank ${f.rank}`, f.cap && f.share && `${f.share.toFixed(f.share > 1 ? 1 : 2)}% of all crypto`].filter(Boolean).join(", ")}</small></dd></div>
@@ -204,7 +204,7 @@ export function OurCoin({ coin, facts: f, next, first }: { coin: Coin; facts: Fa
           <Figures now={now} low={range?.low ?? f?.low} high={range?.high ?? f?.high} avg={d?.vwap_24h} hours={range ? hours : 24} f={f} />
           {feed.isLoaded(s) && (
             <a href="#moves" className={css.latest}>
-              <b>{moves.length ? `${moves.length} unusual ${moves.length === 1 ? "move" : "moves"} in 24 hours` : "No unusual moves in 24 hours"}</b>
+              <b>{moves.length ? `${moves.length} unusual ${moves.length === 1 ? "move" : "moves"} in the ${lastHours(hours)}` : `No unusual moves in the ${lastHours(hours)}`}</b>
               {latest && <span>Last one <i className={tone(latest.pct)}>{percent(latest.pct)}</i>, {ago(latest.t * 1000)}</span>}
             </a>
           )}
@@ -212,7 +212,7 @@ export function OurCoin({ coin, facts: f, next, first }: { coin: Coin; facts: Fa
         </>
       }>
       <section id="today" className={css.day}>
-        <h2>The last {hours} hours</h2>
+        <h2>The {lastHours(hours)}</h2>
         {d ? (
           <>
             <dl className={css.sums}>
@@ -220,7 +220,7 @@ export function OurCoin({ coin, facts: f, next, first }: { coin: Coin; facts: Fa
               <div><dt>{s} traded</dt><dd>{units(d.volume_24h)}</dd></div>
               <div><dt>Trades</dt><dd>{count(d.trades_24h)}</dd></div>
               <div><dt>Change in 24 hours</dt><dd className={tone(day)}>{d.price_24h_ago ? `${now < d.price_24h_ago ? "−" : "+"}${usd(Math.abs(now - d.price_24h_ago), now)}` : "–"}</dd></div>
-              <div><dt>Minutes with trades</dt><dd>{count(d.minutes_24h)} of {count(hours * 60)}</dd></div>
+              <div><dt>Minutes with trades</dt><dd>{count(d.minutes_24h)} of {count(feed.minutesCovered())}</dd></div>
             </dl>
             {r && (
               <div className={css.pair}>
@@ -245,7 +245,7 @@ export function OurCoin({ coin, facts: f, next, first }: { coin: Coin; facts: Fa
                 </li>
               ))}
             </ul>
-          ) : feed.isLoaded(s) && <p>None in the last 24 hours.</p>}
+          ) : feed.isLoaded(s) && <p>None in the {lastHours(hours)}.</p>}
         </section>
         <section>
           <h2>Minute by minute</h2>
@@ -253,8 +253,8 @@ export function OurCoin({ coin, facts: f, next, first }: { coin: Coin; facts: Fa
           <table>
             <thead><tr>{["Time", "Open", "High", "Low", "Close", "Value", "Trades"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
             <tbody>
-              {minutes.map((b) => (
-                <tr key={b.t}><td>{b.final ? clock(b.t * 1000, false) : "Now"}</td><td>{price(b.open, now)}</td><td>{price(b.high, now)}</td><td>{price(b.low, now)}</td><td className={tone(b.close - b.open)}>{price(b.close, now)}</td><td>{short(b.usd)}</td><td>{count(b.trades)}</td></tr>
+              {minutes.map((b, i) => (
+                <tr key={b.t}><td>{i || b.final ? clock(b.t * 1000, false) : "Now"}</td><td>{price(b.open, now)}</td><td>{price(b.high, now)}</td><td>{price(b.low, now)}</td><td className={tone(b.close - b.open)}>{price(b.close, now)}</td><td>{short(b.usd)}</td><td>{count(b.trades)}</td></tr>
               ))}
             </tbody>
           </table>

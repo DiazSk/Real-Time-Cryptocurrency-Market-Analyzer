@@ -42,9 +42,9 @@ export function settle(view: ChartView, lo: number, hi: number, key: string) {
 }
 
 /** A pipeline that has only just started has few candles. This keeps them at a normal width; the empty ones aren't drawn. */
-export function pad(list: Bar[], n: number): Bar[] {
+export function pad(list: Bar[], n: number, minutes: number): Bar[] {
   const { t, open } = list[0];
-  return [...Array.from({ length: Math.max(0, n - list.length) }, (_, i) => ({ t: t - (n - list.length - i) * 60, open, high: open, low: open, close: open, usd: 0, trades: 0 })), ...list];
+  return [...Array.from({ length: Math.max(0, n - list.length) }, (_, i) => ({ t: t - (n - list.length - i) * minutes * 60, open, high: open, low: open, close: open, usd: 0, trades: 0 })), ...list];
 }
 
 /** Clears the canvas, draws round prices and returns the tools both charts use. */
@@ -172,6 +172,7 @@ export function drawChart(canvas: HTMLCanvasElement, w: number, h: number, bars:
     cross(cx, live.hover.y);
     const p = view.lo + (1 - (live.hover.y - y0) / ph) * (view.hi - view.lo);
     if (live.hover.y < y0 + ph) pill(p, "#f1f2f3", "#08090b");
+    if (!b.trades) return; // padding, before the pipeline started
     const parts: [string, string][] = [["", clock(b.t * 1000, false)], ["Open ", price(b.open, now.close)], ["High ", price(b.high, now.close)], ["Low ", price(b.low, now.close)], [minutes === 1 && b === now ? "Now " : "Close ", price(b.close, now.close)], ["Trades ", b.trades.toLocaleString("en-US")]];
     let x = 10;
     const wide = parts.reduce((n, q) => n + g.measureText(q.join("")).width + 14, 8);
