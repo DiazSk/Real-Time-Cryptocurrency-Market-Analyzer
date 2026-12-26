@@ -182,11 +182,11 @@ async def after_repair(t0, t1):
     """What is still missing once the hourly batch jobs have run: the number a user of the data sees."""
     print(f"waiting {REPAIR_WAIT_S}s, then running the gap repair and reconcile jobs")
     await asyncio.sleep(REPAIR_WAIT_S)
-    for job in ("gaps", "reconcile"):
-        subprocess.run([sys.executable, "-m", "src.backfill", job], cwd=ROOT, check=True)
+    exit_codes = {job: subprocess.run([sys.executable, "-m", "src.backfill", job], cwd=ROOT).returncode
+                  for job in ("gaps", "reconcile")}  # recorded, not raised: the scenarios' results must survive
     gaps = await query("SELECT * FROM chaos_gaps($1, $2)", t0, t1)
     mismatches = await query("SELECT * FROM chaos_candle_mismatches($1, $2)", t0, t1)
-    return {"from": t0, "to": t1, "gaps_total": sum(r["gaps"] for r in gaps),
+    return {"from": t0, "to": t1, "repair_exit_codes": exit_codes, "gaps_total": sum(r["gaps"] for r in gaps),
             "candle_mismatches": [dict(r) for r in mismatches]}
 
 

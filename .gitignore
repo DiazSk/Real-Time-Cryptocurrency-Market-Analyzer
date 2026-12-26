@@ -48,6 +48,7 @@ data/
 !frontend/tsconfig.json
 !frontend/components.json
 !benchmarks/results/*.json
+!monitoring/grafana/dashboards/*.json
 
 # Flink
 flink-savepoints/
@@ -83,3 +84,6 @@ analytics/dbt_packages/
 .venv-airflow/
 airflow/*
 !airflow/dags/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

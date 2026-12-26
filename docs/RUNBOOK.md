@@ -49,9 +49,9 @@ docker exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server ka
 - **Repair data now:** `make backfill` loads official candles, fills trade gaps by ID and rebuilds incomplete candles.
 - **Change the database schema on an existing volume:** `make migrate`. It can be run again safely.
 - **Add a pair:** insert a row into `cryptocurrencies`, then `docker compose restart producer api`.
-- **Trigger a real anomaly alert:** `PYTHONPATH=. venv/bin/python scripts/inject_test_alert.py` (about 35 minutes; the script explains why).
+- **Trigger a real anomaly alert:** `PYTHONPATH=. venv/bin/python scripts/inject_test_alert.py` (about 35 minutes; the script explains why, and which row to insert first).
 - **Back up the database:** `docker exec postgres pg_dump -U crypto_user -Fc crypto_db > crypto.dump`
 
 ## Low memory
 
-The full stack uses about 1.5 GB. `make start-lite` replaces Flink with one Python consumer and saves about 1 GB. It builds the same candles, without anomaly alerts or the dead-letter topic.
+The full stack uses about 1.5 GB. Run `make stop`, then `make start-lite`: one Python consumer takes the place of Flink and saves about 1 GB. It builds the same candles, without anomaly alerts or the dead-letter topic. The Prometheus alerts watch Flink, so `make monitoring` only makes sense with the full stack.

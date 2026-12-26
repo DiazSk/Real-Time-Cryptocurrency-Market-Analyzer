@@ -30,7 +30,7 @@ Why the pipeline is built this way, what each choice costs, and when I would cho
 
 ## Batch and analytics
 
-**dbt marts keep history that their sources drop.** The source tables hold 90 days. `fct_candles_1m` is incremental and refuses `--full-refresh`, which would rebuild it from those 90 days and delete the rest.
+**dbt marts keep history that their sources drop.** The source tables hold 90 to 120 days of candles. `fct_candles_1m` is incremental and refuses `--full-refresh`, which would rebuild it from what the sources still have and delete the rest.
 
 **Disagreement with the exchange is reported, not failed.** A test that fails whenever Coinbase and the pipeline differ would fail for reasons outside this repository. Coinbase's own candles have disagreed with its own trades ([analysis, question 4](../analysis/README.md)). A mart reports the agreement rate instead. What the pipeline controls is a test: every candle must include every trade in `raw_trades`.
 

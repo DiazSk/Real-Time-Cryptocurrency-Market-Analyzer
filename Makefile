@@ -19,7 +19,7 @@ start: ## Build and start everything: Kafka, Flink, TimescaleDB, Redis, producer
 start-lite: ## The same, with one Python consumer in place of the Flink cluster
 	$(DC) --profile lite up -d --build --wait
 
-monitoring: ## Add Prometheus (:9090) and the Grafana dashboard (:3001)
+monitoring: ## Add Prometheus (:9090) and the Grafana dashboard (:3001) to `make start`
 	$(DC) --profile monitoring up -d --wait prometheus grafana
 
 tools: ## Add Kafka UI (:8081) and pgAdmin (:5050)
@@ -66,7 +66,7 @@ E2E = $(DC) -p crypto-e2e --profile flink
 
 e2e: ## Run fixed trades through real Kafka, Flink, Postgres and Redis (run `make stop` first)
 	$(E2E) up -d --build --wait api jobmanager taskmanager
-	KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092 $(PYTHON) -m pytest -m e2e; result=$$?; \
+	KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092 $(PYTHON) -m pytest -m e2e tests/e2e; result=$$?; \
 	[ $$result = 0 ] || $(E2E) logs --tail 100 jobmanager taskmanager; \
 	$(E2E) down --volumes; exit $$result
 
@@ -86,6 +86,7 @@ backfill: ## Load 90 days of Coinbase candles (then only new ones), repair trade
 
 lake: ## Archive finished days of raw trades to Iceberg, then rebuild the newest day's candles from it to check
 	$(DC) --profile lake up -d --wait s3
+	$(PYTHON) -m src.backfill reconcile
 	$(PYTHON) -m src.lake archive
 	$(PYTHON) -m src.lake verify
 
@@ -106,4 +107,5 @@ airflow-setup: ## Create .venv-airflow (separate, because Airflow pins many shar
 
 airflow: ## Run Airflow on :8080; password in airflow/simple_auth_manager_passwords.json.generated
 	$(DC) --profile lake up -d --wait s3
+	$(DB_ENV) cd analytics && ../venv/bin/dbt deps --quiet
 	$(DB_ENV) export AIRFLOW_HOME=$(CURDIR)/airflow AIRFLOW__CORE__LOAD_EXAMPLES=False; .venv-airflow/bin/airflow standalone
