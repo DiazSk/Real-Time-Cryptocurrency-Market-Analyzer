@@ -1,84 +1,32 @@
-export function fmtPrice(n: number, max = 8): string {
-  if (!Number.isFinite(n)) return "—";
-  const digits = n >= 1000 ? 2 : n >= 1 ? 4 : Math.min(max, 6);
-  return n.toLocaleString(undefined, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+/** Numbers and times as words on the page. Null means "not known yet" and shows as a dash. */
+const digits = (n: number) => (n >= 1000 ? 2 : n >= 1 ? 3 : n >= 0.01 ? 5 : n >= 0.0001 ? 7 : n >= 0.000001 ? 8 : 10);
+/** `like` fixes the number of decimals, so prices of one coin line up. */
+export const price = (n: number, like = n) => n.toLocaleString("en-US", { minimumFractionDigits: digits(like), maximumFractionDigits: digits(like) });
+export const usd = (n: number, like = n) => `$${price(n, like)}`;
+export const dollars = (n: number) => n < 0.01 ? "< $0.01" : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const short = (n: number) => "$" + (n >= 1e12 ? (n / 1e12).toFixed(2) + "T" : n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : n.toFixed(0));
+export const big = (n: number) => (n >= 1e12 ? `$${(n / 1e12).toFixed(2)} trillion` : `$${(n / 1e9).toFixed(0)} billion`);
+export const count = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+export const units = (n: number) => (n >= 1e12 ? `${(n / 1e12).toFixed(2)} trillion` : n >= 1e9 ? `${(n / 1e9).toFixed(2)} billion` : n >= 1e6 ? `${(n / 1e6).toFixed(2)} million` : count(n));
+export const times = (n: number) => `${n.toFixed(1)}×`;
+export function percent(n: number | null) {
+  if (n === null) return "–";
+  const places = Math.abs(n) >= 100 ? 0 : 2, x = Number(n.toFixed(places)) || 0;
+  return `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(places)}%`;
 }
 
-export function fmtUsd(n: number | null | undefined): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
-  return `$${fmtPrice(n)}`;
-}
+export const clock = (ms: number, seconds = true) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(seconds && { second: "2-digit" }) });
+export const date = (ms: number, year = false) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...(year && { year: "numeric" }) });
+export const ago = (ms: number) => {
+  const m = Math.max(1, Math.round((Date.now() - ms) / 60_000));
+  return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+};
+export const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 
-export function fmtVolume(n: number | null | undefined): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
-  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
-  if (n >= 1e3) return `$${(n / 1e3).toFixed(2)}K`;
-  return `$${n.toFixed(2)}`;
-}
+export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+export const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
+/** 0 is Monday 00:00 UTC, 167 is Sunday 23:00. */
+export const hourOfWeek = (at = new Date()) => ((at.getUTCDay() + 6) % 7) * 24 + at.getUTCHours();
 
-// Like fmtVolume but also handles trillions — market caps for BTC/ETH and the
-// global cap are routinely in the T range and would otherwise read "$2347.12B".
-export function fmtCap(n: number | null | undefined): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
-  if (n >= 1e12) return `$${(n / 1e12).toFixed(2)}T`;
-  return fmtVolume(n);
-}
-
-// Compact whole-number formatter for counts (active coins, markets).
-export function fmtCount(n: number | null | undefined): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
-  return n.toLocaleString();
-}
-
-export function fmtPct(n: number | null | undefined): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
-  const shown = Number(n.toFixed(2)) || 0; // -0.001 reads as 0.00%, not -0.00%
-  return `${shown > 0 ? "+" : ""}${shown.toFixed(2)}%`;
-}
-
-
-export function fmtTime(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-}
-
-export function fmtDateTime(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString();
-}
-
-/** "just now" / "3 min ago" / "2 hours ago"; dates older than 4 weeks as YYYY-MM-DD. */
-export function timeAgo(date: string | number | Date): string {
-  const past = new Date(date);
-  const seconds = Math.floor((Date.now() - past.getTime()) / 1000);
-  if (!Number.isFinite(seconds)) return "—";
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 28) return `${days} d ago`;
-  return past.toISOString().split("T")[0];
-}
-
-/** Compact age for the live provenance line: "2 s", "4 min". */
-export function fmtAge(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "—";
-  if (seconds < 60) return `${Math.floor(seconds)} s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
-  return `${Math.floor(seconds / 3600)} h`;
-}
+export const busyWord = (n: number) => (n > 1.6 ? "much busier than usual" : n > 1.15 ? "a little busier than usual" : n < 0.6 ? "very quiet" : n < 0.85 ? "a little quieter than usual" : "as busy as usual");
+export const jumpyWord = (n: number) => (n > 1.25 ? "moving more than usual" : n < 0.8 ? "calmer than usual" : "moving about as much as usual");

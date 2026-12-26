@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // The Docker image ships only the files the server needs, not all of node_modules.
   output: "standalone",
+  async redirects() {
+    return [{ source: "/coins", destination: "/#wider", permanent: false }];
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "assets.coingecko.com" },
