@@ -108,6 +108,22 @@ def test_ws_stats_reports_pubsub_active(fakes):
     asyncio.run(scenario())
 
 
+def test_waiting_for_a_dropped_client_to_close_holds_up_nobody():
+    # A client that vanished never answers the closing handshake; the server waits 10 s for it.
+    class Vanished(HangingWebSocket):
+        async def close(self):
+            await asyncio.sleep(10)
+
+    async def scenario():
+        manager = ConnectionManager()
+        manager.SEND_TIMEOUT_SECONDS = 0.05
+        manager.connections["ALL"] = {Vanished()}
+        await asyncio.wait_for(manager.broadcast_to_symbol("BTC", {"type": "trade", "symbol": "BTC"}), timeout=1)
+        assert manager.total_connections == 0
+
+    asyncio.run(scenario())
+
+
 def test_slow_client_does_not_block_delivery_and_is_dropped():
     manager = ConnectionManager()
     manager.SEND_TIMEOUT_SECONDS = 0.05  # keep the test fast
@@ -115,7 +131,6 @@ def test_slow_client_does_not_block_delivery_and_is_dropped():
     slow = HangingWebSocket()
     manager.connections["ALL"] = {healthy, slow}
     manager.connections["BTC"] = set()
-    manager.total_connections = 2
 
     started = time.monotonic()
     asyncio.run(manager.broadcast_to_symbol("BTC", {"type": "trade", "symbol": "BTC"}))
