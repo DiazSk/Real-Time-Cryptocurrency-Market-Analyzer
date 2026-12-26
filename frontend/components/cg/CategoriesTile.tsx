@@ -1,13 +1,14 @@
 import Image from "next/image";
 
-import { getCategories, type Category } from "@/lib/coingecko";
+import { getCategories, orNull, type Category } from "@/lib/coingecko";
 import { fmtCap } from "@/lib/format";
 import DataTable from "@/components/DataTable";
 import { Change } from "@/components/ui/change";
+import { CoinGeckoDown } from "./CoinGeckoDown";
 
 /** Top categories by market cap from CoinGecko (10 min ISR). */
 export async function CategoriesTile() {
-  const cats = await getCategories({ limit: 7 });
+  const cats = await orNull(getCategories({ limit: 7 }));
 
   const columns: DataTableColumn<Category>[] = [
     {
@@ -44,7 +45,11 @@ export async function CategoriesTile() {
   return (
     <section aria-labelledby="categories-heading">
       <h3 id="categories-heading" className="heading mb-2">Top categories</h3>
-      <DataTable columns={columns} data={cats} rowKey={(c) => c.id} />
+      {cats ? (
+        <DataTable columns={columns} data={cats} rowKey={(c) => c.id} />
+      ) : (
+        <CoinGeckoDown what="Categories" />
+      )}
     </section>
   );
 }

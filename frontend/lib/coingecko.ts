@@ -22,6 +22,10 @@ type FetchOpts = {
   params?: Record<string, string | number | boolean | undefined>;
 };
 
+/** The last good answer per URL, so a rate limit shows slightly old figures instead of none. */
+const lastGood = new Map<string, unknown>();
+const REMEMBERED = 60;
+
 async function cgFetch<T>(path: string, opts: FetchOpts): Promise<T> {
   const url = new URL(`${BASE_URL}${path}`);
   if (opts.params) {
@@ -37,16 +41,37 @@ async function cgFetch<T>(path: string, opts: FetchOpts): Promise<T> {
     headers["x-cg-demo-api-key"] = API_KEY;
   }
 
-  const res = await fetch(url.toString(), {
-    headers,
-    next: { revalidate: opts.revalidate },
+  const key = url.toString();
+  try {
+    const data = await request<T>(key, path, headers, opts.revalidate);
+    lastGood.delete(key);
+    lastGood.set(key, data);
+    if (lastGood.size > REMEMBERED) lastGood.delete(lastGood.keys().next().value!);
+    return data;
+  } catch (error) {
+    if (!lastGood.has(key)) throw error;
+    console.warn(`${error}; serving the last good answer for ${path}`);
+    return lastGood.get(key) as T;
+  }
+}
+
+/** For sections that can say "not available" and leave the rest of the page alone. */
+export function orNull<T>(answer: Promise<T>): Promise<T | null> {
+  return answer.catch((error) => {
+    console.error(String(error));
+    return null;
   });
+}
+
+async function request<T>(url: string, path: string, headers: HeadersInit, revalidate: number): Promise<T> {
+  const res = await fetch(url, { headers, next: { revalidate } });
 
   if (res.status === 429) {
     const retryAfter = Number(res.headers.get("Retry-After") ?? 60);
     const err = new Error(`CoinGecko rate limit hit. Retry after ${retryAfter}s.`);
     err.name = "RateLimitError";
-    throw err;
+    // Next.js strips messages from server errors in production but keeps a digest that is already set.
+    throw Object.assign(err, { digest: `rate-limit;${retryAfter}` });
   }
 
   if (!res.ok) {

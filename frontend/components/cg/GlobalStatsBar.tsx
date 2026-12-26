@@ -1,10 +1,13 @@
-import { getGlobalStats } from "@/lib/coingecko";
+import { getGlobalStats, orNull } from "@/lib/coingecko";
 import { fmtCap, fmtCount } from "@/lib/format";
 import { Change } from "@/components/ui/change";
+import { CoinGeckoDown } from "./CoinGeckoDown";
 
 /** Market-wide figures from CoinGecko /global (60 s ISR). An inline strip, not a hero. */
 export async function GlobalStatsBar() {
-  const { data } = await getGlobalStats();
+  const answer = await orNull(getGlobalStats());
+  if (!answer) return <CoinGeckoDown what="Market totals" />;
+  const { data } = answer;
 
   const btcDom = data.market_cap_percentage?.btc;
   const ethDom = data.market_cap_percentage?.eth;

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { getMarketScreener, type MarketCoin } from "@/lib/coingecko";
+import { getMarketScreener, orNull, type MarketCoin } from "@/lib/coingecko";
 import { fmtCap, fmtUsd } from "@/lib/format";
 import { Change } from "@/components/ui/change";
 import { cn } from "@/lib/utils";
+import { CoinGeckoDown } from "./CoinGeckoDown";
 import { Sparkline } from "./Sparkline";
 
 export interface MarketScreenerProps {
@@ -19,7 +20,8 @@ export interface MarketScreenerProps {
  */
 export async function MarketScreener({ page = 1, perPage = 10, paginate = false }: MarketScreenerProps) {
   const safePage = Math.max(1, Math.floor(page) || 1);
-  const coins = await getMarketScreener({ page: safePage, perPage });
+  const coins = await orNull(getMarketScreener({ page: safePage, perPage }));
+  if (!coins) return <CoinGeckoDown what="The coin list" />;
   const hasNext = coins.length === perPage;
   const hasPrev = safePage > 1;
 

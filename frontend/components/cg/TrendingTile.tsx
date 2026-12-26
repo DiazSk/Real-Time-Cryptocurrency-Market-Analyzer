@@ -1,17 +1,17 @@
 import Link from "next/link";
 import Image from "next/image";
 
-import { getTrending, type TrendingResponse } from "@/lib/coingecko";
+import { getTrending, orNull, type TrendingResponse } from "@/lib/coingecko";
 import { fmtUsd } from "@/lib/format";
 import DataTable from "@/components/DataTable";
 import { Change } from "@/components/ui/change";
+import { CoinGeckoDown } from "./CoinGeckoDown";
 
 type TrendingCoin = TrendingResponse["coins"][number];
 
 /** CoinGecko's most-searched coins (5 min ISR). */
 export async function TrendingTile() {
-  const data = await getTrending();
-  const coins = data.coins.slice(0, 7);
+  const data = await orNull(getTrending());
 
   const columns: DataTableColumn<TrendingCoin>[] = [
     {
@@ -42,7 +42,11 @@ export async function TrendingTile() {
   return (
     <section aria-labelledby="trending-heading">
       <h3 id="trending-heading" className="heading mb-2">Trending searches</h3>
-      <DataTable data={coins} columns={columns} rowKey={(c) => c.item.id} />
+      {data ? (
+        <DataTable data={data.coins.slice(0, 7)} columns={columns} rowKey={(c) => c.item.id} />
+      ) : (
+        <CoinGeckoDown what="Trending searches" />
+      )}
     </section>
   );
 }
