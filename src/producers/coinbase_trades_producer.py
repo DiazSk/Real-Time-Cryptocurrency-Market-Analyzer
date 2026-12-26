@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import random
+import signal
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -118,7 +119,7 @@ class TradeGapTracker:
 
 
 TRADES_PUBSUB_CHANNEL = "crypto:trades"
-REDIS_WARN_INTERVAL_SECONDS = 30  # rate-limit "redis is down" log spam
+REDIS_PAUSE_SECONDS = 5  # after a failed publish; a hung Redis would otherwise hold up every trade
 
 
 class CoinbaseTradeProducer:
@@ -135,7 +136,7 @@ class CoinbaseTradeProducer:
         self.stats = {"published": 0, "invalid": 0, "duplicates": 0, "send_errors": 0, "reconnects": 0}
         self._sleep = asyncio.sleep
         self._last_stats_log = time.monotonic()
-        self._last_redis_warn = 0.0
+        self._redis_paused_until = 0.0
 
     def collect(self):
         """Prometheus collector: exposes the same counters the stats log line shows."""
@@ -190,8 +191,8 @@ class CoinbaseTradeProducer:
         self._publish_trade(trade)
 
     def _publish_trade(self, trade: Trade) -> None:
-        """Best-effort tick publish for the live line chart. Never blocks the Kafka path."""
-        if self.redis_client is None:
+        """Best-effort tick publish for the live line chart, after the trade went to Kafka."""
+        if self.redis_client is None or time.monotonic() < self._redis_paused_until:
             return
         try:
             self.redis_client.publish(TRADES_PUBSUB_CHANNEL, json.dumps({
@@ -200,10 +201,8 @@ class CoinbaseTradeProducer:
                 "time": trade.event_time.timestamp(),
             }))
         except Exception as e:
-            now = time.monotonic()
-            if now - self._last_redis_warn >= REDIS_WARN_INTERVAL_SECONDS:
-                self._last_redis_warn = now
-                logger.warning("Redis publish to %s failed: %s", TRADES_PUBSUB_CHANNEL, e)
+            self._redis_paused_until = time.monotonic() + REDIS_PAUSE_SECONDS
+            logger.warning("Redis publish to %s failed, pausing for %ds: %s", TRADES_PUBSUB_CHANNEL, REDIS_PAUSE_SECONDS, e)
 
     def _on_send_error(self, exc) -> None:
         self.stats["send_errors"] += 1
@@ -250,9 +249,8 @@ def _build_redis_client() -> redis.Redis:
 
     Trade-off: redis-py's publish() is a blocking socket call made directly on this
     asyncio loop (the same thread that reads the Coinbase WebSocket and sends to
-    Kafka) — it is not offloaded to a thread. The timeouts below are the ceiling on
-    how long a hung Redis can stall the whole producer (~1s), not a fix for the
-    blocking itself. Upgrade path if that ceiling is ever too tight: switch to
+    Kafka) — it is not offloaded to a thread. A hung Redis can stall the producer for
+    at most one timeout below, once per REDIS_PAUSE_SECONDS. Upgrade path if that ceiling is ever too tight: switch to
     redis.asyncio, matching what the API already uses.
     """
     return redis.Redis(
@@ -263,6 +261,9 @@ def _build_redis_client() -> redis.Redis:
 
 
 async def amain() -> None:
+    # `docker stop` sends SIGTERM, which Python ignores as a container's first process unless handled.
+    # Cancelling this task runs the `finally` below, which sends what Kafka's client still buffers.
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     conn = await asyncpg.connect(**POSTGRES_CONNECT_KWARGS)
     try:
         symbols = await fetch_symbols(conn)
@@ -277,16 +278,15 @@ async def amain() -> None:
     try:
         await producer.run_forever()
     finally:
-        kafka.flush(timeout=10)
-        kafka.close()
+        kafka.close(timeout=5)  # flushes first; docker kills the process after 10 s
         logger.info("Shutdown stats %s missed_trades=%d", producer.stats, producer.gaps.missed)
 
 
 def main() -> None:
     try:
         asyncio.run(amain())
-    except KeyboardInterrupt:
-        logger.info("Stopped by user")
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        logger.info("Stopped")
 
 
 if __name__ == "__main__":

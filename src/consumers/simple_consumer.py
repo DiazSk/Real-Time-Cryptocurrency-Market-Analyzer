@@ -98,7 +98,7 @@ RETRY_MAX_DELAY_SECONDS = 30.0
 # ---------------------------------------------------------------------------
 
 
-def parse_trade(raw: str) -> Trade:
+def parse_trade(raw: str | bytes | None) -> Trade:
     """Validate one Kafka message the same way Flink does: positive price/size,
     side in {buy, sell}, tz-aware event_time. Raises ValueError if malformed."""
     try:
@@ -409,7 +409,6 @@ def run():
         # replay; the candle upsert always recomputes from raw_trades, never from
         # in-memory sums, so a replay can only ever complete a candle, not corrupt one).
         enable_auto_commit=False,
-        value_deserializer=lambda v: v.decode("utf-8"),
         consumer_timeout_ms=1000,
     )
     log.info("Kafka consumer ready. Waiting for messages …")

@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -185,6 +186,16 @@ def test_process_message_retries_insert_and_commits_once_on_success():
     assert commits == [True]         # committed exactly once, after success
     assert sleeps == [1.0, 2.0]      # capped exponential backoff, recorded not real
     assert result.trade_id == 42
+
+
+@pytest.mark.parametrize("value", [None, b"\xff\xfe not UTF-8", b"not JSON"])
+def test_process_message_skips_undecodable_bytes(value):
+    from src.consumers.simple_consumer import process_message
+    commits = []
+    result = process_message(
+        SimpleNamespace(value=value), insert_fn=lambda t: pytest.fail("must not insert"),
+        commit_fn=lambda: commits.append(1), sleep_fn=lambda s: None)
+    assert result is None and commits == [1]
 
 
 def test_process_message_commits_past_invalid_trade_without_retrying():

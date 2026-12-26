@@ -47,9 +47,11 @@ class FakeKafka:
 class FakeRedis:
     def __init__(self, fail=False):
         self.published = []
+        self.attempts = 0
         self.fail = fail
 
     def publish(self, channel, message):
+        self.attempts += 1
         if self.fail:
             raise ConnectionError("redis unreachable")
         self.published.append((channel, message))
@@ -195,6 +197,23 @@ def test_redis_failure_does_not_stop_kafka_publish(caplog):
     p.handle_message(json.dumps(match()))  # must not raise
     assert len(p.kafka.sent) == 1
     assert r.published == []
+
+
+def test_a_hung_redis_is_left_alone_for_a_while_after_a_failure(monkeypatch):
+    # Each failed publish can block the feed for the whole socket timeout, so not every trade may try.
+    from src.producers import coinbase_trades_producer as module
+    clock = [100.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
+    r = FakeRedis(fail=True)
+    p = CoinbaseTradeProducer(SYMBOLS, FakeKafka(), "crypto-trades", redis_client=r)
+    for i in range(1, 11):
+        p.handle_message(json.dumps(match(trade_id=i)))
+    assert r.attempts == 1 and len(p.kafka.sent) == 10
+
+    r.fail = False
+    clock[0] += module.REDIS_PAUSE_SECONDS
+    p.handle_message(json.dumps(match(trade_id=11)))
+    assert len(r.published) == 1
 
 
 def test_no_redis_client_is_a_noop():
