@@ -35,3 +35,9 @@ async def fetch_symbols(conn) -> dict[str, Symbol]:
         r["symbol"]: Symbol(r["symbol"], r["name"], r["coingecko_id"], r["coinbase_product"])
         for r in rows
     }
+
+
+def taker_side(side: str) -> str:
+    """Who started the trade. Coinbase's `side`, stored as is in raw_trades, is the order that was waiting
+    in the book, so a trade marked "sell" was someone buying."""
+    return "buy" if side == "sell" else "sell"

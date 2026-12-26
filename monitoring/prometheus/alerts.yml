@@ -1,0 +1,46 @@
+# Tested by alerts_test.yml. Each alert means someone should look; the runbook says where.
+groups:
+  - name: pipeline
+    rules:
+      - alert: PipelineStalled
+        # The last step of the streaming path: covers Coinbase, the producer, Kafka and Flink at once.
+        # "or vector(0)" makes a Flink that isn't there at all count as zero trades.
+        expr: (sum(rate(flink_taskmanager_job_task_operator_numRecordsIn{operator_name="Sink:_raw_trades_Sink"}[1m])) or vector(0)) == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: No trade has reached raw_trades for 2 minutes
+
+      - alert: TargetDown
+        expr: up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.job }} ({{ $labels.instance }}) is not answering"
+
+      - alert: CheckpointsFailing
+        # Checkpoints run every 30 s. Without them a restart replays more and more, and alerts stay uncommitted.
+        expr: increase(flink_jobmanager_job_numberOfCompletedCheckpoints[5m]) == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: Flink has not completed a checkpoint for 5 minutes
+
+      - alert: KafkaLagGrowing
+        expr: sum(flink_taskmanager_job_task_operator_KafkaSourceReader_KafkaConsumer_records_lag_max >= 0) > 1000
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Flink is {{ $value }} trades behind Kafka
+
+      - alert: TradesMissed
+        expr: increase(producer_missed_trades_total[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} trades missed from the feed; the hourly gap repair should restore them"
+
+      - alert: DeadLetters
+        expr: sum(increase(flink_taskmanager_job_task_operator_deadLetters[15m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Rejected messages are arriving in crypto-trades-dlq

@@ -14,9 +14,12 @@ def row():
 
 def test_historical_returns_renamed_fields(fakes):
     client, conn, _ = fakes
-    conn.fetch_result = [row()]
-    conn.fetchval_result = 1
-    body = client.get("/api/v1/historical/BTC").json()
+    conn.fetch_result = [row() | {"total": 1440}]
+    response = client.get("/api/v1/historical/BTC")
+    body = response.json()
+    assert response.headers["x-total-count"] == "1440"
+    assert response.headers["x-has-more"] == "true"
+    assert "total" not in body[0]
     assert body[0]["vwap"] == "101.5"
     assert body[0]["quote_volume"] == "253.75"
     assert "avg_price" not in body[0] and "volume_sum" not in body[0]

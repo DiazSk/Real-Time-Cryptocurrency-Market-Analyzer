@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -187,6 +188,16 @@ def test_process_message_retries_insert_and_commits_once_on_success():
     assert result.trade_id == 42
 
 
+@pytest.mark.parametrize("value", [None, b"\xff\xfe not UTF-8", b"not JSON"])
+def test_process_message_skips_undecodable_bytes(value):
+    from src.consumers.simple_consumer import process_message
+    commits = []
+    result = process_message(
+        SimpleNamespace(value=value), insert_fn=lambda t: pytest.fail("must not insert"),
+        commit_fn=lambda: commits.append(1), sleep_fn=lambda s: None)
+    assert result is None and commits == [1]
+
+
 def test_process_message_commits_past_invalid_trade_without_retrying():
     from src.consumers.simple_consumer import process_message
 
@@ -273,3 +284,41 @@ def test_insert_with_reconnect_keeps_connection_when_not_closed():
 
     assert conn.rolled_back is True
     assert pg.conn is conn  # unchanged: the connection itself wasn't reported closed
+
+
+# ---------------------------------------------------------------------------
+# A failed candle write must not lose the window, and the flush timer's own
+# connection must come back after a Postgres restart.
+# ---------------------------------------------------------------------------
+
+
+class _Pg:
+    def __init__(self, conn):
+        self.conn = conn
+
+
+class _BrokenConn:
+    closed = 2  # what psycopg2 reports once the server has gone away
+
+    def cursor(self):
+        raise ConnectionError("server closed the connection unexpectedly")
+
+    def rollback(self):
+        raise ConnectionError("connection already closed")
+
+
+def test_failed_candle_write_reopens_the_window_and_reconnects():
+    from src.consumers.simple_consumer import flush_closed_window
+
+    agg = MinuteAggregator()
+    base = datetime(2026, 1, 1, 10, 0, 0, tzinfo=UTC)
+    agg.add_trade(trade(event_time=base))
+    later = base + timedelta(minutes=2)
+    (window,) = agg.flush(later)
+
+    pg, healthy = _Pg(_BrokenConn()), object()
+    assert flush_closed_window(pg, None, window, connect_fn=lambda: healthy) is False
+    assert pg.conn is healthy
+
+    agg.reopen(window)
+    assert agg.flush(later) == [window]  # the next timer tick retries it

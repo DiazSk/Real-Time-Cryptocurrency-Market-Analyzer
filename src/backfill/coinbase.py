@@ -46,8 +46,9 @@ class CoinbaseRest:
         params = {"granularity": 60, "start": start.isoformat(), "end": end.isoformat()}
         return self._get(f"/products/{product}/candles", params).json()
 
-    def trades_page(self, product, after):
-        """Up to 1000 trades with trade_id < after, newest first, plus the cursor for the next page."""
-        response = self._get(f"/products/{product}/trades", {"limit": 1000, "after": after})
+    def trades_page(self, product, after=None):
+        """Up to 1000 trades with trade_id < after (default: the newest), newest first, plus the next cursor."""
+        params = {"limit": 1000} | ({"after": after} if after is not None else {})
+        response = self._get(f"/products/{product}/trades", params)
         cursor = response.headers.get("cb-after")
         return response.json(), int(cursor) if cursor else None

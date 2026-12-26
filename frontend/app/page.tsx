@@ -1,58 +1,16 @@
+import { connection } from "next/server";
 import { Suspense } from "react";
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { LiveDashboardSection } from "@/components/LiveDashboardSection";
-import { GlobalStatsBar, GlobalStatsBarSkeleton } from "@/components/cg/GlobalStatsBar";
-import { MarketScreener, MarketScreenerSkeleton } from "@/components/cg/MarketScreener";
-import { TrendingTile, TrendingTileSkeleton } from "@/components/cg/TrendingTile";
-import { CategoriesTile, CategoriesTileSkeleton } from "@/components/cg/CategoriesTile";
+import { Home } from "@/components/Home";
+import css from "@/components/site.module.css";
+import { WiderMarket } from "@/components/WiderMarket";
+import { api, orNothing } from "@/lib/api";
+import { STUDY } from "@/lib/week";
+import { getWorld } from "@/lib/world";
 
-/**
- * Dashboard. The live section (our pipeline) owns the first viewport; the
- * CoinGecko market context sits below the fold, labelled as CoinGecko data.
- */
-export default function Dashboard() {
-  return (
-    <main className="flex flex-1 flex-col">
-      <LiveDashboardSection />
+const Wider = async () => <WiderMarket world={await getWorld()} />;
 
-      <section aria-labelledby="context-heading" className="border-t bg-mist/40">
-        <div className="mx-auto max-w-[1440px] space-y-12 px-4 py-12 sm:px-8 lg:py-16">
-          <div>
-            <h2 id="context-heading" className="text-[28px] font-extralight tracking-[-0.02em]">
-              Market context
-            </h2>
-            <p className="caption mt-1">
-              CoinGecko data, not our pipeline · cached 1 to 10 min on our server
-            </p>
-          </div>
-
-          <Suspense fallback={<GlobalStatsBarSkeleton />}>
-            <GlobalStatsBar />
-          </Suspense>
-
-          <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
-            <Suspense fallback={<TrendingTileSkeleton />}>
-              <TrendingTile />
-            </Suspense>
-            <Suspense fallback={<CategoriesTileSkeleton />}>
-              <CategoriesTile />
-            </Suspense>
-          </div>
-
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-4">
-              <h3 className="heading">Top 10 by market cap</h3>
-              <Link href="/coins" className="pill pill-sm">
-                All markets <ArrowRight size={14} strokeWidth={1.75} aria-hidden />
-              </Link>
-            </div>
-            <Suspense fallback={<MarketScreenerSkeleton />}>
-              <MarketScreener />
-            </Suspense>
-          </div>
-        </div>
-      </section>
-    </main>
-  );
+export default async function Page() {
+  await connection(); // live figures: never rendered at build time
+  const [first, week] = await Promise.all([orNothing(api.overview), orNothing(api.week)]);
+  return <Home first={first} week={week ?? STUDY} wider={<Suspense fallback={<section id="wider" className={`${css.wider} ${css.later}`}><h2>Asking CoinGecko about the wider market</h2></section>}><Wider /></Suspense>} />;
 }

@@ -1,4 +1,6 @@
-{{ config(materialized='incremental', unique_key=['crypto_id', 'bucket']) }}
+-- full_refresh=false: the source tables keep 90 to 120 days, so rebuilding from them would delete the older
+-- history that only this table has. `dbt build --full-refresh` skips it.
+{{ config(materialized='incremental', unique_key=['crypto_id', 'bucket'], full_refresh=false) }}
 
 -- Returns are computed over the full history (in int_returns_1m) before the incremental filter,
 -- so the first minute of each run still sees its previous minute.

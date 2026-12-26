@@ -1,13 +1,11 @@
-"""Chaos test: inject 5 failures and measure recovery time, lost trades and candle consistency.
+"""Chaos test: inject 8 failures and measure recovery time, lost trades and candle consistency.
 
-Run with `make chaos-test` against the full local stack (Flink job deployed, producer running).
+Run with `make chaos-test` against the stack started by `make start`.
 """
 
 import argparse
 import asyncio
 import json
-import os
-import signal
 import subprocess
 import sys
 import time
@@ -19,20 +17,17 @@ import httpx
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from benchmarks.common import API_URL, ROOT, WS_URL, api_server, query, run_conditions, utcnow, write_results
+from benchmarks.common import API_URL, ROOT, WS_URL, query, require_stack, run_conditions, utcnow, write_results
 from benchmarks.stats import parse_send_errors, send_errors_delta
 from src.config import POSTGRES_CONNECT_KWARGS
 
-SCENARIOS = ["taskmanager", "kafka", "postgres", "redis", "producer"]
-PRODUCER = "src.producers.coinbase_trades_producer"
-# Anchored so editors, pagers or tests that mention the file path never match (they would get SIGKILLed).
-PRODUCER_PGREP = r"(^|/)[Pp]ython[0-9.]* -m src\.producers\.coinbase_trades_producer( |$)"
-PRODUCER_LOG = ROOT / "logs" / "producer.log"
+SCENARIOS = ["taskmanager", "jobmanager", "kafka", "kafka_outage", "postgres", "redis", "flink_without_redis", "producer"]
 BASELINE_S, OUTAGE_S, RECOVERY_TIMEOUT_S, SETTLE_S = 60, 30, 300, 60 + 70
+KAFKA_OUTAGE_S = 180
+REPAIR_WAIT_S = 330  # the repair jobs leave the last 5 minutes to Flink
 CHECKS_SQL = (ROOT / "benchmarks" / "checks.sql").read_text()
 
 stopped_containers = set()  # restarted on exit, even after Ctrl-C
-producer_killed = False
 
 
 def docker(*args):
@@ -45,51 +40,16 @@ def stop_container(name):
     docker("stop", name)
 
 
-def assert_local_stack():
-    out = subprocess.run(["docker", "port", "postgres", "5432"], capture_output=True, text=True).stdout
-    if ":5433" not in out:
-        sys.exit("Refusing to run: the `postgres` container is not the local compose stack on host port 5433.")
-
-
 def send_errors_now():
-    return parse_send_errors(PRODUCER_LOG.read_text(errors="replace")) if PRODUCER_LOG.exists() else None
-
-
-def producer_pids():
-    out = subprocess.run(["pgrep", "-f", PRODUCER_PGREP], capture_output=True, text=True).stdout.split()
-    return [int(p) for p in out if int(p) != os.getpid()]
-
-
-def start_producer():
-    PRODUCER_LOG.parent.mkdir(exist_ok=True)
-    log = open(PRODUCER_LOG, "a")
-    subprocess.Popen([sys.executable, "-m", PRODUCER], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                     start_new_session=True)  # outlives this script, like start_pipeline.sh
-
-
-def restart_producer():
-    global producer_killed
-    pids = producer_pids()
-    if not pids:
-        raise RuntimeError("producer is not running; start it with scripts/start_pipeline.sh")
-    for pid in pids:
-        os.kill(pid, signal.SIGTERM)
-    producer_killed = True
-    for _ in range(20):
-        if not producer_pids():
-            break
-        time.sleep(0.5)
-    else:
-        for pid in producer_pids():
-            os.kill(pid, signal.SIGKILL)
-    start_producer()
-    producer_killed = False
+    out = subprocess.run(["docker", "logs", "--tail", "500", "producer"], capture_output=True, text=True)
+    return parse_send_errors(out.stdout + out.stderr)
 
 
 def flink_running():
     try:
         jobs = httpx.get("http://localhost:8082/jobs/overview", timeout=3).json()["jobs"]
-        return any(j["state"] == "RUNNING" for j in jobs)
+        # The job's own state turns RUNNING before any task is deployed, so count the tasks.
+        return any(j["tasks"]["running"] == j["tasks"]["total"] > 0 for j in jobs)
     except (httpx.HTTPError, KeyError, ValueError):
         return False
 
@@ -103,10 +63,18 @@ async def rows_since(ts):
 
 
 async def wait_recovered(t_cleared):
-    """First moment a trade ingested after the fault was cleared is in raw_trades (the whole path works)."""
+    """First moment every Flink task runs and a trade ingested since then is in raw_trades.
+
+    Trades alone prove nothing: a TaskManager keeps writing for a while after its JobManager died.
+    """
     deadline = time.monotonic() + RECOVERY_TIMEOUT_S
+    running_since = None
     while time.monotonic() < deadline:
-        if await rows_since(t_cleared):
+        if not flink_running():
+            running_since = None
+        elif running_since is None:
+            running_since = max(utcnow(), t_cleared)
+        elif await rows_since(running_since):
             return utcnow()
         await asyncio.sleep(1)
     return None
@@ -155,14 +123,21 @@ async def run_scenario(name):
     print(f"[{name}] fault")
     if name == "taskmanager":
         docker("restart", "flink-taskmanager")
+    elif name == "jobmanager":
+        docker("kill", "flink-jobmanager")
+        docker("start", "flink-jobmanager")
     elif name == "kafka":
         docker("restart", "kafka")
-    elif name == "postgres":
-        stop_container("postgres")
-        await asyncio.sleep(OUTAGE_S)
-        docker("start", "postgres")
-        stopped_containers.discard("postgres")
-        outage = OUTAGE_S
+    elif name in ("kafka_outage", "postgres"):
+        container, outage = ("kafka", KAFKA_OUTAGE_S) if name == "kafka_outage" else ("postgres", OUTAGE_S)
+        stop_container(container)
+        await asyncio.sleep(outage)
+        docker("start", container)
+        stopped_containers.discard(container)
+    elif name == "flink_without_redis":
+        # Redis stays down until the end of the scenario: Flink has to come back without it.
+        stop_container("redis")
+        docker("restart", "flink-taskmanager", "flink-jobmanager")
     elif name == "redis":
         stop_probe, cleared, cleared_at = asyncio.Event(), asyncio.Event(), [0.0]
         probe = asyncio.create_task(probe_latest(stop_probe))
@@ -176,7 +151,8 @@ async def run_scenario(name):
         cleared.set()
         outage = OUTAGE_S  # probe and WS tasks keep running; collected after the settle below
     elif name == "producer":
-        restart_producer()
+        docker("kill", "producer")  # SIGKILL: no chance to flush what it had buffered
+        docker("start", "producer")
     t_cleared = utcnow()
 
     t_recovered = await wait_recovered(t_cleared)
@@ -187,6 +163,9 @@ async def run_scenario(name):
         stop_probe.set()
         extra["api_probe"] = await probe
         extra["ws_trade_resumed_seconds"] = await ws_task
+    if name == "flink_without_redis":
+        docker("start", "redis")
+        stopped_containers.discard("redis")
 
     t0 = t_fault - timedelta(seconds=60)
     t1 = (t_recovered or utcnow()) + timedelta(seconds=60)
@@ -208,13 +187,25 @@ async def run_scenario(name):
     } | extra
 
 
+async def after_repair(t0, t1):
+    """What is still missing once the hourly batch jobs have run: the number a user of the data sees."""
+    print(f"waiting {REPAIR_WAIT_S}s, then running the gap repair and reconcile jobs")
+    await asyncio.sleep(REPAIR_WAIT_S)
+    exit_codes = {job: subprocess.run([sys.executable, "-m", "src.backfill", job], cwd=ROOT).returncode
+                  for job in ("gaps", "reconcile")}  # recorded, not raised: the scenarios' results must survive
+    gaps = await query("SELECT * FROM chaos_gaps($1, $2)", t0, t1)
+    mismatches = await query("SELECT * FROM chaos_candle_mismatches($1, $2)", t0, t1)
+    return {"from": t0, "to": t1, "repair_exit_codes": exit_codes, "gaps_total": sum(r["gaps"] for r in gaps),
+            "candle_mismatches": [dict(r) for r in mismatches]}
+
+
 async def run(names):
     conn = await asyncpg.connect(**POSTGRES_CONNECT_KWARGS)
     try:
         await conn.execute(CHECKS_SQL)
     finally:
         await conn.close()
-    results = []
+    results, started = [], utcnow()
     for name in names:
         try:
             results.append(await run_scenario(name))
@@ -224,18 +215,20 @@ async def run(names):
             for c in list(stopped_containers):
                 docker("start", c)
                 stopped_containers.discard(c)
-    return results
+    return results, await after_repair(started, utcnow())
 
 
-def summarize(results):
-    print("\nscenario      recovered  recovery s  gaps  candle mismatches  send_errors")
+def summarize(results, repaired):
+    print("\nscenario             recovered  recovery s  gaps  candle mismatches  send_errors")
     for r in results:
         rec = "-" if r.get("recovery_seconds") is None else f"{r['recovery_seconds']:.1f}"
-        print(f"{r['name']:<13} {str(r.get('recovered')):<10} {rec:>10}  {r.get('gaps_total', '-'):>4}  "
+        print(f"{r['name']:<20} {str(r.get('recovered')):<10} {rec:>10}  {r.get('gaps_total', '-'):>4}  "
               f"{len(r.get('candle_mismatches', [])):>17}  {r.get('send_errors_delta', '-')}")
         if "api_probe" in r:
             print(f"              API availability {r['api_probe']['availability']}, sources {r['api_probe']['sources']}, "
                   f"WS trades resumed after {r['ws_trade_resumed_seconds']}s")
+    print(f"\nAfter the repair jobs, over the whole run: {repaired['gaps_total']} trades missing, "
+          f"{len(repaired['candle_mismatches'])} wrong candles")
 
 
 def main():
@@ -243,21 +236,18 @@ def main():
     parser.add_argument("--only", choices=SCENARIOS, action="append", help="run just these scenarios")
     parser.add_argument("--no-save", action="store_true")
     args = parser.parse_args()
-    assert_local_stack()
+    require_stack()
     started = utcnow()
     try:
-        with api_server(reuse=True):
-            results = asyncio.run(run(args.only or SCENARIOS))
+        results, repaired = asyncio.run(run(args.only or SCENARIOS))
     finally:
         for c in list(stopped_containers):
             print(f"restoring {c}")
             docker("start", c)
-        if producer_killed and not producer_pids():
-            print("restarting the producer")
-            start_producer()
-    summarize(results)
+    summarize(results, repaired)
     if not args.no_save:
-        path = write_results("chaos", {"started": started, "conditions": run_conditions(), "scenarios": results})
+        path = write_results("chaos", {"started": started, "conditions": run_conditions(), "scenarios": results,
+                                       "after_repair": repaired})
         print(f"\nWrote {path}")
 
 

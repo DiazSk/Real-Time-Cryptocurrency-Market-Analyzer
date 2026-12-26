@@ -8,7 +8,7 @@ Message protocol (discriminated union on `type`):
     - connection    {type, message, symbol, timestamp, mode}
     - initial_data  {type, symbol, data: <candle>, timestamp}
     - price_update  {type, symbol, data: <candle>, timestamp}  (Pub/Sub crypto:updates)
-    - trade         {type, symbol, price, time}                (Pub/Sub crypto:trades, live tick)
+    - trade         {type, symbol, id, price, size, taker_side, time}  (Pub/Sub crypto:trades, live tick)
     - keepalive     {type, timestamp, connections}             (every 30s idle)
     - pong          {type, timestamp}                          (response to client ping)
 
@@ -19,14 +19,16 @@ Client -> server: {type: "ping"} for liveness checks. All other client frames
 are tolerated but ignored.
 """
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from ..registry import symbols_of
-from ..pubsub import pubsub_dispatcher
+import asyncio
 import json
 import logging
-import asyncio
 from datetime import datetime, timezone
 from typing import Set
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from ..pubsub import pubsub_dispatcher
+from ..registry import symbols_of
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,11 @@ class ConnectionManager:
     def __init__(self):
         # Store connections by symbol filter; per-symbol sets are added lazily in connect()
         self.connections: dict[str, Set[WebSocket]] = {"ALL": set()}
-        self.total_connections = 0
+        self._closing: Set[asyncio.Task] = set()
+
+    @property
+    def total_connections(self) -> int:
+        return sum(len(c) for c in self.connections.values())
     
     async def connect(self, websocket: WebSocket, symbol: str = "ALL"):
         """Accept new WebSocket connection"""
@@ -57,7 +63,6 @@ class ConnectionManager:
             self.connections[symbol] = set()
         
         self.connections[symbol].add(websocket)
-        self.total_connections += 1
         
         logger.info(f"✅ New WebSocket connection for {symbol}. "
                    f"Total: {self.total_connections} "
@@ -69,7 +74,6 @@ class ConnectionManager:
         
         if symbol in self.connections and websocket in self.connections[symbol]:
             self.connections[symbol].remove(websocket)
-            self.total_connections -= 1
             
             logger.info(f"❌ WebSocket disconnected for {symbol}. "
                        f"Total: {self.total_connections} "
@@ -96,9 +100,11 @@ class ConnectionManager:
         if not targets:
             return
 
+        text = json.dumps(message, separators=(",", ":"))  # once, not once per client
+
         async def _send(connection):
             try:
-                await asyncio.wait_for(connection.send_json(message), timeout=self.SEND_TIMEOUT_SECONDS)
+                await asyncio.wait_for(connection.send_text(text), timeout=self.SEND_TIMEOUT_SECONDS)
                 return None
             except Exception as e:
                 logger.error(f"Error broadcasting to client: {e}")
@@ -110,15 +116,21 @@ class ConnectionManager:
         for conn in disconnected:
             for sym in self.connections:
                 self.connections[sym].discard(conn)
-            self.total_connections -= 1
-            try:
-                await conn.close()
-            except Exception as e:
-                logger.debug(f"Error closing dropped client: {e}")
+            # Not awaited: a client that vanished never answers the closing handshake, and waiting out
+            # its 10 s timeout here would freeze live prices for everyone else.
+            task = asyncio.create_task(self._close(conn))
+            self._closing.add(task)  # asyncio keeps only a weak reference to a running task
+            task.add_done_callback(self._closing.discard)
 
         if disconnected:
             logger.info(f"Cleaned up {len(disconnected)} disconnected clients")
     
+    async def _close(self, connection: WebSocket):
+        try:
+            await connection.close()
+        except Exception as e:
+            logger.debug(f"Error closing dropped client: {e}")
+
     async def handle_message(self, channel: str, data: dict):
         """
         Handler for Redis Pub/Sub messages (registered on pubsub_dispatcher below).
@@ -131,8 +143,7 @@ class ConnectionManager:
                 message = {
                     "type": "trade",
                     "symbol": symbol,
-                    "price": data.get("price"),
-                    "time": data.get("time"),
+                    **{key: data.get(key) for key in ("id", "price", "size", "taker_side", "time")},
                 }
             else:  # crypto:updates — a candle
                 message = {
@@ -254,7 +265,7 @@ async def websocket_prices(websocket: WebSocket, symbol: str):
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                         "connections": manager.total_connections
                     })
-                except:
+                except Exception:
                     break  # Connection closed
             
     except WebSocketDisconnect:

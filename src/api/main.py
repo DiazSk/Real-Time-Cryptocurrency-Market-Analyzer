@@ -2,17 +2,19 @@
 FastAPI application entry point for the Crypto Market Analyzer API.
 """
 
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from datetime import datetime, timezone
 import logging
 import sys
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from .config import settings
 from .database import lifespan
-from .middleware import PerformanceLoggingMiddleware, RequestTracingMiddleware
-from .endpoints import latest, historical, websocket, alerts, symbols, trades
+from .endpoints import alerts, historical, latest, market, symbols, trades, websocket
+from .middleware import MetricsMiddleware
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,8 +42,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.add_middleware(PerformanceLoggingMiddleware)
-app.add_middleware(RequestTracingMiddleware)
+app.add_middleware(MetricsMiddleware)
 
 
 @app.get("/", tags=["Root"])
@@ -82,6 +83,11 @@ async def health_check(request: Request):
     }
 
 
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.exception_handler(Exception)
 async def general_exception_handler(request: Request, exc: Exception):
     logger.error("Unhandled exception: %s", exc, exc_info=True)
@@ -89,7 +95,7 @@ async def general_exception_handler(request: Request, exc: Exception):
         status_code=500,
         content={
             "error": "Internal server error",
-            "detail": str(exc),
+            "detail": "See the API log for this request.",
             "timestamp": datetime.now(timezone.utc).isoformat()
         }
     )
@@ -99,6 +105,7 @@ app.include_router(latest.router, prefix="/api/v1")
 app.include_router(historical.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(symbols.router, prefix="/api/v1")
+app.include_router(market.router, prefix="/api/v1")
 app.include_router(trades.router, prefix="/api/v1")
 app.include_router(websocket.router)
 

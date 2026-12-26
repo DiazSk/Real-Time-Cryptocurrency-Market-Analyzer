@@ -5,4 +5,4 @@ redis==5.2.1                     # Includes redis.asyncio for non-blocking Redis
 
 pydantic-settings==2.6.1
 python-multipart==0.0.20
-python-dotenv==1.0.1
+python-dotenv==1.2.1

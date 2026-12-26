@@ -2,7 +2,13 @@ import numpy as np
 import pytest
 
 from analysis.stats import (
-    acf, block_bootstrap_ci, bootstrap_ci, holm, shuffle_null_band, two_proportion_z, wilson_ci,
+    acf,
+    block_bootstrap_ci,
+    bootstrap_ci,
+    holm,
+    shuffle_null_band,
+    two_proportion_z,
+    wilson_ci,
 )
 
 

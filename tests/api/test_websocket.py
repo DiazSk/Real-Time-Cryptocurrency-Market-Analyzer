@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 
 from src.api.endpoints.websocket import ConnectionManager
@@ -10,17 +11,17 @@ class FakeWebSocket:
         self.sent = []
         self.closed = False
 
-    async def send_json(self, message):
-        self.sent.append(message)
+    async def send_text(self, text):
+        self.sent.append(json.loads(text))
 
     async def close(self):
         self.closed = True
 
 
 class HangingWebSocket(FakeWebSocket):
-    """Never resolves send_json — stands in for a stalled client."""
+    """Never finishes sending — stands in for a stalled client."""
 
-    async def send_json(self, message):
+    async def send_text(self, text):
         await asyncio.sleep(10)
 
 
@@ -31,11 +32,12 @@ def test_trade_message_reaches_symbol_and_all_subscribers():
     manager.connections["BTC"] = {btc_ws}
     manager.connections["ALL"] = {all_ws}
 
-    asyncio.run(manager.handle_message("crypto:trades", {"symbol": "BTC", "price": 100.5, "time": 123.0}))
+    trade = {"symbol": "BTC", "id": 7, "price": 100.5, "size": 0.2, "taker_side": "buy", "time": 123.0}
+    asyncio.run(manager.handle_message("crypto:trades", trade))
 
     for ws in (btc_ws, all_ws):
         assert len(ws.sent) == 1
-        assert ws.sent[0] == {"type": "trade", "symbol": "BTC", "price": 100.5, "time": 123.0}
+        assert ws.sent[0] == {"type": "trade", **trade}
 
 
 def test_trade_message_for_other_symbol_does_not_reach_subscriber():
@@ -108,6 +110,22 @@ def test_ws_stats_reports_pubsub_active(fakes):
     asyncio.run(scenario())
 
 
+def test_waiting_for_a_dropped_client_to_close_holds_up_nobody():
+    # A client that vanished never answers the closing handshake; the server waits 10 s for it.
+    class Vanished(HangingWebSocket):
+        async def close(self):
+            await asyncio.sleep(10)
+
+    async def scenario():
+        manager = ConnectionManager()
+        manager.SEND_TIMEOUT_SECONDS = 0.05
+        manager.connections["ALL"] = {Vanished()}
+        await asyncio.wait_for(manager.broadcast_to_symbol("BTC", {"type": "trade", "symbol": "BTC"}), timeout=1)
+        assert manager.total_connections == 0
+
+    asyncio.run(scenario())
+
+
 def test_slow_client_does_not_block_delivery_and_is_dropped():
     manager = ConnectionManager()
     manager.SEND_TIMEOUT_SECONDS = 0.05  # keep the test fast
@@ -115,7 +133,6 @@ def test_slow_client_does_not_block_delivery_and_is_dropped():
     slow = HangingWebSocket()
     manager.connections["ALL"] = {healthy, slow}
     manager.connections["BTC"] = set()
-    manager.total_connections = 2
 
     started = time.monotonic()
     asyncio.run(manager.broadcast_to_symbol("BTC", {"type": "trade", "symbol": "BTC"}))

@@ -52,8 +52,8 @@ from typing import Optional
 
 import psycopg2
 import redis as redis_lib
-from kafka import KafkaConsumer
 from dotenv import load_dotenv
+from kafka import KafkaConsumer
 from pydantic import ValidationError
 
 from src.candle_sql import CANDLE_UPSERT_FROM_RAW_SQL as _CANDLE_UPSERT_FROM_RAW_SQL
@@ -98,7 +98,7 @@ RETRY_MAX_DELAY_SECONDS = 30.0
 # ---------------------------------------------------------------------------
 
 
-def parse_trade(raw: str) -> Trade:
+def parse_trade(raw: str | bytes | None) -> Trade:
     """Validate one Kafka message the same way Flink does: positive price/size,
     side in {buy, sell}, tz-aware event_time. Raises ValueError if malformed."""
     try:
@@ -212,6 +212,10 @@ class MinuteAggregator:
             closed.extend(self._close_due(symbol, now))
         return closed
 
+    def reopen(self, w: ClosedWindow) -> None:
+        """Put back a window whose candle could not be written, so the next flush retries it."""
+        self._open_windows.setdefault((w.symbol, w.window_start), w.window_end)
+
     def close_all(self) -> list[ClosedWindow]:
         """Force-close every open window, regardless of watermark. Used at shutdown."""
         closed = [ClosedWindow(symbol, window_start, window_end)
@@ -251,9 +255,8 @@ def insert_raw_trade(conn, trade: Trade) -> None:
 
 def upsert_candle_from_raw_trades(conn, w: ClosedWindow) -> Optional[tuple]:
     """Recomputes and upserts the candle for `w` from raw_trades. Returns the
-    upserted row (via RETURNING), or None if raw_trades had no rows for this
-    window yet (e.g. the trade that should have been inserted is still pending
-    retry — the next close attempt, or a later replay, will pick it up)."""
+    upserted row (via RETURNING), or None if raw_trades has no rows for this
+    window (a symbol missing from `cryptocurrencies`, whose trades insert nothing)."""
     with conn.cursor() as cur:
         cur.execute(_CANDLE_UPSERT_FROM_RAW_SQL, (
             w.window_start, w.window_end, w.symbol, w.window_start, w.window_end,
@@ -291,29 +294,25 @@ def publish_candle(r: redis_lib.Redis, symbol: str, row: tuple) -> None:
     log.debug("Redis: wrote %s (TTL=%ds)", key, REDIS_TTL)
 
 
-def flush_closed_window(conn, r: redis_lib.Redis, w: ClosedWindow) -> None:
+def flush_closed_window(pg: "_PgConn", r: redis_lib.Redis, w: ClosedWindow, connect_fn=None) -> bool:
+    """Write one closed window's candle. False means Postgres failed and the caller must
+    `reopen` the window; the connection has been replaced if it was broken."""
     try:
-        row = upsert_candle_from_raw_trades(conn, w)
+        row = upsert_candle_from_raw_trades(pg.conn, w)
     except Exception as e:
-        log.error("Postgres flush failed for %s: %s", w.symbol, e)
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        return
+        log.error("Postgres flush failed for %s, will retry: %s", w.symbol, e)
+        _rollback_or_reconnect(pg, connect_fn or _connect_pg)
+        return False
 
     if row is None:
-        log.warning(
-            "No raw_trades rows yet for %s window %s-%s; skipping this close (will "
-            "retry on the next trade or flush for %s)",
-            w.symbol, w.window_start.isoformat(), w.window_end.isoformat(), w.symbol,
-        )
-        return
+        log.warning("No raw_trades rows for %s window %s; is the symbol registered?", w.symbol, w.window_start)
+        return True
 
     try:
         publish_candle(r, w.symbol, row)
     except Exception as e:
-        log.error("Redis flush failed for %s: %s", w.symbol, e)
+        log.error("Redis flush failed for %s: %s", w.symbol, e)  # a cache miss, served from Postgres
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -341,6 +340,20 @@ class _PgConn:
         self.conn = _connect_pg()
 
 
+def _rollback_or_reconnect(pg: _PgConn, connect_fn) -> None:
+    """After a failed statement: roll back, and replace the connection if the server went away."""
+    try:
+        pg.conn.rollback()
+    except Exception:
+        pass
+    if getattr(pg.conn, "closed", False):
+        log.warning("Postgres connection closed — reconnecting")
+        try:
+            pg.conn = connect_fn()
+        except Exception as reconnect_err:
+            log.error("Postgres reconnect failed: %s", reconnect_err)
+
+
 def _insert_with_reconnect(pg: _PgConn, trade: Trade, insert_fn=insert_raw_trade, connect_fn=_connect_pg) -> None:
     """insert_fn wrapper for process_message: rolls back a failed transaction and,
     if the connection itself is broken, reconnects before re-raising so the next
@@ -348,27 +361,20 @@ def _insert_with_reconnect(pg: _PgConn, trade: Trade, insert_fn=insert_raw_trade
     try:
         insert_fn(pg.conn, trade)
     except Exception:
-        try:
-            pg.conn.rollback()
-        except Exception:
-            pass
-        if getattr(pg.conn, "closed", False):
-            log.warning("Postgres connection closed — reconnecting")
-            try:
-                pg.conn = connect_fn()
-            except Exception as reconnect_err:
-                log.error("Postgres reconnect failed: %s", reconnect_err)
+        _rollback_or_reconnect(pg, connect_fn)
         raise
 
 
-def _start_flush_timer(agg: MinuteAggregator, lock: threading.Lock, timer_conn, r, interval: float = FLUSH_INTERVAL_SECONDS):
+def _start_flush_timer(agg: MinuteAggregator, lock: threading.Lock, timer_pg: _PgConn, r, interval: float = FLUSH_INTERVAL_SECONDS):
     def _loop():
         while not _shutdown.is_set():
             now = datetime.now(timezone.utc)
             with lock:
                 closed = agg.flush(now)
             for w in closed:
-                flush_closed_window(timer_conn, r, w)
+                if not flush_closed_window(timer_pg, r, w):
+                    with lock:
+                        agg.reopen(w)
             time.sleep(interval)
     t = threading.Thread(target=_loop, daemon=True, name="flush-timer")
     t.start()
@@ -383,7 +389,7 @@ def _start_flush_timer(agg: MinuteAggregator, lock: threading.Lock, timer_conn, 
 def run():
     log.info("Connecting to PostgreSQL %s:%d/%s …", PG_HOST, PG_PORT, PG_DB)
     pg = _PgConn()
-    timer_conn = _connect_pg()  # dedicated connection for the flush-timer thread
+    timer_pg = _PgConn()  # dedicated connection for the flush-timer thread
     log.info("Postgres connected.")
 
     log.info("Connecting to Redis %s:%d …", REDIS_HOST, REDIS_PORT)
@@ -403,14 +409,13 @@ def run():
         # replay; the candle upsert always recomputes from raw_trades, never from
         # in-memory sums, so a replay can only ever complete a candle, not corrupt one).
         enable_auto_commit=False,
-        value_deserializer=lambda v: v.decode("utf-8"),
         consumer_timeout_ms=1000,
     )
     log.info("Kafka consumer ready. Waiting for messages …")
 
     agg = MinuteAggregator()
-    lock = threading.Lock()
-    _start_flush_timer(agg, lock, timer_conn, r)
+    lock = threading.RLock()  # reentrant: the signal handler runs on the main thread, which may hold it
+    _start_flush_timer(agg, lock, timer_pg, r)
 
     def _handle_signal(sig, frame):
         log.info("Signal %d received — flushing and exiting …", sig)
@@ -418,10 +423,10 @@ def run():
         with lock:
             closed = agg.close_all()
         for w in closed:
-            flush_closed_window(pg.conn, r, w)
+            flush_closed_window(pg, r, w)  # if this fails, `python -m src.backfill reconcile` rebuilds it
         consumer.close()
         pg.conn.close()
-        timer_conn.close()
+        timer_pg.conn.close()
         sys.exit(0)
 
     signal.signal(signal.SIGINT, _handle_signal)
@@ -445,7 +450,9 @@ def run():
             with lock:
                 closed = agg.add_trade(trade)
             for w in closed:
-                flush_closed_window(pg.conn, r, w)
+                if not flush_closed_window(pg, r, w):
+                    with lock:
+                        agg.reopen(w)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,10 @@ SELECT crypto_id, bucket, bucket + INTERVAL '1 minute', p, p, p, p, p, 1, p, 10
 FROM (SELECT *, CASE WHEN symbol = 'ETH' AND i = 90 THEN px * 1.01 ELSE px END AS p FROM fx) t
 WHERE i >= 60;
 
+-- One trade per BTC candle, for assert_candles_include_every_trade.
+INSERT INTO raw_trades (crypto_id, trade_id, price, size, side, event_time, ingest_time)
+SELECT crypto_id, i, px, 1, 'buy', bucket, bucket FROM fx WHERE symbol = 'BTC' AND i >= 60;
+
 INSERT INTO price_alerts (crypto_id, alert_type, severity, z_score, price_change_pct, old_price, new_price,
                           window_start, window_end)
 SELECT crypto_id, 'PRICE_SPIKE', 'HIGH', 98, 0.99, 100.01, 101, bucket, bucket + INTERVAL '1 minute'

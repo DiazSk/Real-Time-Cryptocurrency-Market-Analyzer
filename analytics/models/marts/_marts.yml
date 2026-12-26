@@ -92,7 +92,7 @@ models:
     description: >
       Every minute present in both the pipeline's candles and Coinbase's official candles, with the
       close-price difference and volume ratio. A minute agrees when the close is within 0.05% and
-      the volume within 5%. Disagreement is reported here, never failed as a test. Minutes containing REST-repaired trades are flagged (has_repaired_trades) and left out of the summary. Volume misses go both ways and include session-edge minutes where the producer started or stopped mid-minute. Close misses are not tick rounding: even at 90-day lows every pair's tick is at most 0.017% of price, below the 0.05% tolerance (analysis/ Q4); POL's remain unexplained.
+      the volume within 5%. Disagreement is reported here, never failed as a test. Minutes containing REST-repaired trades are flagged (has_repaired_trades) and left out of the summary. Volume misses go both ways and include session-edge minutes where the producer started or stopped mid-minute. Close misses are not tick rounding: even at 90-day lows every pair's tick is at most 0.017% of price, below the 0.05% tolerance (analysis/ Q4). POL's come from Coinbase: its official candles disagree with its own trade tape on those days (analysis/tape_vs_candles.py).
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -165,8 +165,9 @@ unit_tests:
         is_incremental: true
     given:
       - input: this
-        rows:
-          - {crypto_id: 1, bucket: '2026-09-26 12:00:00+00', loaded_at: '2026-09-27 08:00:00+00'}
+        format: sql  # dict rows would read the column types from the table, which a first build doesn't have yet
+        rows: |
+          select 1 as crypto_id, timestamptz '2026-09-26 12:00:00+00' as bucket, timestamptz '2026-09-27 08:00:00+00' as loaded_at
       - input: ref('int_candles_unified')
         rows:
           - {crypto_id: 1, symbol: BTC, bucket: '2026-09-26 12:00:00+00', close: 10, loaded_at: '2026-09-27 08:00:00+00'}

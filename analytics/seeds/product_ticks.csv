@@ -1,0 +1,9 @@
+symbol,coinbase_product,quote_increment,source
+ADA,ADA-USD,0.00001,Coinbase GET /products quote_increment (2026-09-27)
+AVAX,AVAX-USD,0.001,Coinbase GET /products quote_increment (2026-09-27)
+BTC,BTC-USD,0.01,Coinbase GET /products quote_increment (2026-09-27)
+DOGE,DOGE-USD,0.00001,Coinbase GET /products quote_increment (2026-09-27)
+ETH,ETH-USD,0.01,Coinbase GET /products quote_increment (2026-09-27)
+POL,POL-USD,0.00001,Coinbase GET /products quote_increment (2026-09-27)
+SOL,SOL-USD,0.01,Coinbase GET /products quote_increment (2026-09-27)
+XRP,XRP-USD,0.0001,Coinbase GET /products quote_increment (2026-09-27)

@@ -1,6 +1,6 @@
 """Load test: REST latency, WebSocket fan-out, and freshness against the local stack.
 
-Run with `make load-test` (full stack up, Flink job deployed, nothing on :8000).
+Run with `make load-test` against the stack started by `make start`.
 """
 
 import argparse
@@ -9,14 +9,25 @@ import json
 import subprocess
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 
 import httpx
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from benchmarks.common import API_URL, WS_URL, api_server, query, raise_fd_limit, run_conditions, utcnow, write_results
+from benchmarks.common import (
+    API_URL,
+    WS_URL,
+    query,
+    raise_fd_limit,
+    require_stack,
+    run_conditions,
+    utcnow,
+    write_results,
+)
 from benchmarks.stats import delivery_ratios, max_passing_step, percentiles, step_passed
 
+GENERATOR_PROCESSES = 5
 ENDPOINTS = [
     "/api/v1/latest/all",
     "/api/v1/latest/BTC",
@@ -44,12 +55,33 @@ async def _rest_worker(client, deadline, samples, errors, sources):
             errors[path] += 1
 
 
-async def rest_level(clients, seconds):
+async def _rest_clients(base_url, clients, start_at, seconds):
     samples, errors, sources = defaultdict(list), Counter(), Counter()
     limits = httpx.Limits(max_connections=clients, max_keepalive_connections=clients)
-    async with httpx.AsyncClient(base_url=API_URL, timeout=5, limits=limits) as client:
+    async with httpx.AsyncClient(base_url=base_url, timeout=5, limits=limits) as client:
+        await asyncio.sleep(start_at - time.time())
         deadline = time.monotonic() + seconds
         await asyncio.gather(*(_rest_worker(client, deadline, samples, errors, sources) for _ in range(clients)))
+    return samples, errors, sources
+
+
+def _rest_process(args):
+    return asyncio.run(_rest_clients(*args))
+
+
+def rest_level(clients, seconds, base_url=API_URL):
+    """Spread the clients over several processes: one Python process tops out before the API does,
+    and what it then measures is its own queue."""
+    processes = min(clients, GENERATOR_PROCESSES)
+    shares = [clients // processes + (i < clients % processes) for i in range(processes)]
+    start_at = time.time() + 2  # once every process has imported and connected
+    samples, errors, sources = defaultdict(list), Counter(), Counter()
+    with ProcessPoolExecutor(processes) as pool:
+        for s, e, src in pool.map(_rest_process, [(base_url, n, start_at, seconds) for n in shares]):
+            for path, ms in s.items():
+                samples[path] += ms
+            errors += e
+            sources += src
     endpoints = {}
     for path in ENDPOINTS:
         ok = samples[path]
@@ -61,18 +93,21 @@ async def rest_level(clients, seconds):
             "latency_ms": percentiles(ok),
         }
     all_ok = [ms for path in ENDPOINTS for ms in samples[path]]
-    return {"clients": clients, "latency_ms": percentiles(all_ok), "endpoints": endpoints, "latest_sources": dict(sources)}
+    return {"clients": clients, "rps": len(all_ok) / seconds, "latency_ms": percentiles(all_ok), "endpoints": endpoints,
+            "latest_sources": dict(sources)}
 
 
-async def _read_trades(ws, deadline, lags_ms):
+async def _read_trades(ws, start, seconds, lags_ms):
+    """Count the trades made in [start, start + seconds): the same set for every client, whenever it
+    connected and whatever was already waiting in its buffer. Late frames get 2 s to arrive."""
     count = 0
-    while (left := deadline - time.monotonic()) > 0:
+    while (left := start + seconds + 2 - time.time()) > 0:
         try:
             raw = await asyncio.wait_for(ws.recv(), timeout=left)
         except (asyncio.TimeoutError, ConnectionClosed):
             break
         msg = json.loads(raw)
-        if msg.get("type") == "trade" and msg.get("time") is not None:
+        if msg.get("type") == "trade" and start <= float(msg.get("time") or 0) < start + seconds:
             count += 1
             lags_ms.append((time.time() - float(msg["time"])) * 1000)
     return count
@@ -84,8 +119,8 @@ async def ws_step(clients, seconds):
     )
     ok = [c for c in conns if not isinstance(c, BaseException)]
     lags_ms = []
-    deadline = time.monotonic() + seconds  # measure only once everyone is connected
-    counts = list(await asyncio.gather(*(_read_trades(c, deadline, lags_ms) for c in ok)))
+    start = time.time()  # measure only once everyone is connected
+    counts = list(await asyncio.gather(*(_read_trades(c, start, seconds, lags_ms) for c in ok)))
     await asyncio.gather(*(c.close() for c in ok), return_exceptions=True)
     counts += [0] * (clients - len(ok))  # a client that never connected received nothing
     ratios = delivery_ratios(counts)
@@ -124,7 +159,7 @@ async def run(args):
     rest = []
     for level in args.levels:
         print(f"REST: {level} clients for {args.rest_seconds}s")
-        rest.append(await rest_level(level, args.rest_seconds))
+        rest.append(rest_level(level, args.rest_seconds))
     ws = []
     for step in args.ws_steps:
         print(f"WS: {step} clients for {args.ws_seconds}s")
@@ -152,10 +187,10 @@ def _fmt(v):
 
 
 def summarize(result):
-    print("\nREST (all endpoints)      p50     p95     p99   ms")
+    print("\nREST (all endpoints)    req/s     p50     p95     p99   ms")
     for level in result["rest"]:
         lat = level["latency_ms"]
-        print(f"  {level['clients']:>3} clients         {_fmt(lat['p50']):>7} {_fmt(lat['p95']):>7} {_fmt(lat['p99']):>7}")
+        print(f"  {level['clients']:>3} clients       {level['rps']:>7.0f} {_fmt(lat['p50']):>7} {_fmt(lat['p95']):>7} {_fmt(lat['p99']):>7}")
     print("\nWebSocket  clients  connected  min delivery  p95 lag ms  passed")
     for s in result["websocket"]["steps"]:
         print(f"           {s['clients']:>7}  {s['connected']:>9}  {s['min_delivery_ratio']:>12.3f}  "
@@ -174,8 +209,8 @@ def main():
     parser.add_argument("--no-save", action="store_true", help="smoke runs: print only, don't write results")
     args = parser.parse_args()
     raise_fd_limit()
-    with api_server(reuse=False):
-        result = asyncio.run(run(args))
+    require_stack()
+    result = asyncio.run(run(args))
     summarize(result)
     if not args.no_save:
         print(f"\nWrote {write_results('load', result)}")

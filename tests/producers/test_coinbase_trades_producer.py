@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 
 import pytest
+from kafka.errors import KafkaTimeoutError
 
 from src.producers.coinbase_trades_producer import (
     CoinbaseTradeProducer,
@@ -46,9 +47,11 @@ class FakeKafka:
 class FakeRedis:
     def __init__(self, fail=False):
         self.published = []
+        self.attempts = 0
         self.fail = fail
 
     def publish(self, channel, message):
+        self.attempts += 1
         if self.fail:
             raise ConnectionError("redis unreachable")
         self.published.append((channel, message))
@@ -175,10 +178,11 @@ def test_new_trade_is_published_to_redis_trades_channel(redis_producer):
     assert len(r.published) == 1
     channel, message = r.published[0]
     assert channel == "crypto:trades"
-    body = json.loads(message)
-    assert body["symbol"] == "BTC"
-    assert body["price"] == 83982.07
-    assert body["time"] == datetime(2026, 9, 26, 4, 7, 20, 310372, tzinfo=timezone.utc).timestamp()
+    assert json.loads(message) == {
+        "symbol": "BTC", "id": 1098679010, "price": 83982.07, "size": float(match()["size"]),
+        "taker_side": "sell",  # Coinbase said "buy": the order that was waiting
+        "time": datetime(2026, 9, 26, 4, 7, 20, 310372, tzinfo=timezone.utc).timestamp(),
+    }
 
 
 def test_duplicate_trade_is_not_published_to_redis(redis_producer):
@@ -196,6 +200,23 @@ def test_redis_failure_does_not_stop_kafka_publish(caplog):
     assert r.published == []
 
 
+def test_a_hung_redis_is_left_alone_for_a_while_after_a_failure(monkeypatch):
+    # Each failed publish can block the feed for the whole socket timeout, so not every trade may try.
+    from src.producers import coinbase_trades_producer as module
+    clock = [100.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
+    r = FakeRedis(fail=True)
+    p = CoinbaseTradeProducer(SYMBOLS, FakeKafka(), "crypto-trades", redis_client=r)
+    for i in range(1, 11):
+        p.handle_message(json.dumps(match(trade_id=i)))
+    assert r.attempts == 1 and len(p.kafka.sent) == 10
+
+    r.fail = False
+    clock[0] += module.REDIS_PAUSE_SECONDS
+    p.handle_message(json.dumps(match(trade_id=11)))
+    assert len(r.published) == 1
+
+
 def test_no_redis_client_is_a_noop():
     p = CoinbaseTradeProducer(SYMBOLS, FakeKafka(), "crypto-trades")
     p.handle_message(json.dumps(match()))  # must not raise with redis_client=None
@@ -209,3 +230,29 @@ def test_build_redis_client_has_bounded_socket_timeouts():
     assert kwargs["socket_connect_timeout"] == 0.5
     assert kwargs["socket_timeout"] == 0.5
     assert kwargs["health_check_interval"] > 0
+
+
+def test_kafka_outage_does_not_kill_the_feed(producer):
+    # send() raises KafkaTimeoutError itself when the buffer is full or metadata can't be fetched.
+    def send(topic, key, value):
+        raise KafkaTimeoutError("Failed to allocate memory within the configured max blocking time")
+
+    producer.kafka.send = send
+    producer.handle_message(json.dumps(match()))  # must not raise: the REST gap repair restores the trade
+    assert producer.stats["send_errors"] == 1
+    assert producer.stats["published"] == 0
+
+
+def test_producer_config_survives_a_ten_minute_broker_outage_without_reordering():
+    from src.config import KAFKA_PRODUCER_CONFIG as cfg
+    assert cfg["enable_idempotence"] is True and cfg["acks"] == "all"
+    assert cfg["delivery_timeout_ms"] >= 10 * 60 * 1000
+    assert cfg["max_block_ms"] <= 1000  # send() runs on the WebSocket's event loop
+
+
+def test_metrics_expose_the_stats_and_missed_trades(producer):
+    producer.handle_message(json.dumps(match(trade_id=1)))
+    producer.handle_message(json.dumps(match(trade_id=5)))
+    samples = {(s.name, *s.labels.values()): s.value for family in producer.collect() for s in family.samples}
+    assert samples["producer_events_total", "published"] == 2
+    assert samples["producer_missed_trades_total",] == 3

@@ -2,12 +2,14 @@ package com.crypto.analyzer;
 
 import com.crypto.analyzer.functions.CandleAggregator;
 import com.crypto.analyzer.functions.CandleWindowFunction;
+import com.crypto.analyzer.functions.DeadLetterRouter;
 import com.crypto.analyzer.functions.DedupByTradeId;
 import com.crypto.analyzer.functions.LateTradeCounter;
 import com.crypto.analyzer.functions.ZScoreAnomalyDetector;
 import com.crypto.analyzer.models.Candle;
 import com.crypto.analyzer.models.PriceAlert;
 import com.crypto.analyzer.models.Trade;
+import com.crypto.analyzer.models.TradeRecord;
 import com.crypto.analyzer.sinks.JdbcSinks;
 import com.crypto.analyzer.sinks.RedisSinkFunction;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,9 +39,10 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 
 /**
- * Coinbase trades → dedup → raw trades + 1-minute OHLCV (+ Redis) → z-score alerts.
+ * Coinbase trades → dead-letter routing → dedup → raw trades + 1-minute OHLCV (+ Redis) → z-score alerts.
  *
  * <p>Delivery guarantees: the Kafka alert sink is exactly-once (transactions committed on
  * checkpoint). The JDBC sinks are at-least-once with idempotent SQL, so the result is
@@ -52,6 +55,7 @@ public class CryptoPriceAggregator {
     private static final String KAFKA_BOOTSTRAP_SERVERS = getEnvOrDefault("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092");
     private static final String INPUT_TOPIC = getEnvOrDefault("KAFKA_INPUT_TOPIC", "crypto-trades");
     private static final String ALERT_TOPIC = getEnvOrDefault("KAFKA_ALERT_TOPIC", "crypto-alerts");
+    private static final String DEAD_LETTER_TOPIC = getEnvOrDefault("KAFKA_DEAD_LETTER_TOPIC", "crypto-trades-dlq");
     private static final String CONSUMER_GROUP_ID = getEnvOrDefault("KAFKA_CONSUMER_GROUP", "flink-crypto-trades");
 
     private static final String POSTGRES_URL = String.format("jdbc:postgresql://%s:%s/%s",
@@ -94,7 +98,7 @@ public class CryptoPriceAggregator {
         cp.setMaxConcurrentCheckpoints(1);
         cp.setExternalizedCheckpointCleanup(CheckpointConfig.ExternalizedCheckpointCleanup.RETAIN_ON_CANCELLATION);
 
-        KafkaSource<Trade> source = KafkaSource.<Trade>builder()
+        KafkaSource<TradeRecord> source = KafkaSource.<TradeRecord>builder()
                 .setBootstrapServers(KAFKA_BOOTSTRAP_SERVERS)
                 .setTopics(INPUT_TOPIC)
                 .setGroupId(CONSUMER_GROUP_ID)
@@ -103,15 +107,32 @@ public class CryptoPriceAggregator {
                 .setValueOnlyDeserializer(new TradeDeserializer())
                 .build();
 
-        WatermarkStrategy<Trade> watermarks = WatermarkStrategy
-                .<Trade>forBoundedOutOfOrderness(Duration.ofSeconds(2))
-                .withTimestampAssigner((trade, recordTs) -> trade.getEventTimeMillis())
+        WatermarkStrategy<TradeRecord> watermarks = WatermarkStrategy
+                .<TradeRecord>forBoundedOutOfOrderness(Duration.ofSeconds(2))
+                .withTimestampAssigner((record, recordTs) -> record.eventTimeMillis())
                 // A partition with no trades for 30 s (quiet coins at night) must not stall windows.
                 .withIdleness(Duration.ofSeconds(30));
 
-        DataStream<Trade> trades = env
+        SingleOutputStreamOperator<Trade> validTrades = env
                 .fromSource(source, watermarks, "Coinbase Trades")
                 .uid("coinbase-trades-source")
+                .process(new DeadLetterRouter())
+                .name("Route Dead Letters")
+                .uid("dead-letter-router");
+
+        validTrades.getSideOutput(DeadLetterRouter.DEAD_LETTERS)
+                .sinkTo(KafkaSink.<TradeRecord>builder()
+                        .setBootstrapServers(KAFKA_BOOTSTRAP_SERVERS)
+                        .setRecordSerializer(KafkaRecordSerializationSchema.builder()
+                                .setTopic(DEAD_LETTER_TOPIC)
+                                .setValueSerializationSchema(new DeadLetterSerializer())
+                                .build())
+                        .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
+                        .build())
+                .name("crypto-trades-dlq Kafka Sink")
+                .uid("sink-kafka-dead-letters");
+
+        DataStream<Trade> trades = validTrades
                 .keyBy(Trade::getSymbol)
                 .process(new DedupByTradeId())
                 .name("Dedup by trade_id")
@@ -168,43 +189,48 @@ public class CryptoPriceAggregator {
         env.execute("Crypto trades -> OHLCV + z-score alerts");
     }
 
-    /** Kafka JSON to Trade. Malformed, null, or invalid records return null, which the Kafka source skips. */
-    static class TradeDeserializer extends AbstractDeserializationSchema<Trade> {
+    /**
+     * Kafka JSON to {@link TradeRecord}. One bad record must never crash-loop the job, so anything
+     * malformed, null or invalid becomes a rejected record that ends up in the dead-letter topic.
+     */
+    static class TradeDeserializer extends AbstractDeserializationSchema<TradeRecord> {
 
         private static final long serialVersionUID = 1L;
-        private transient ObjectMapper mapper;
+        private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
 
         @Override
-        public void open(InitializationContext context) {
-            mapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        }
-
-        @Override
-        public Trade deserialize(byte[] message) {
-            // A Kafka tombstone (null record value) has no bytes to parse.
+        public TradeRecord deserialize(byte[] message) {
             if (message == null) {
-                LOG.warn("Dropping null record");
-                return null;
+                return TradeRecord.rejected(null, "null record");  // a Kafka tombstone
             }
-            if (mapper == null) {
-                // open() may not have run (e.g. unit tests calling deserialize directly).
-                mapper = new ObjectMapper().registerModule(new JavaTimeModule());
-            }
+            String raw = new String(message, StandardCharsets.UTF_8);
             try {
-                Trade t = mapper.readValue(message, Trade.class);
-                if (t == null) {
-                    // The JSON literal `null` deserializes to a null Trade, not an exception.
-                    LOG.warn("Dropping null trade: {}", new String(message, StandardCharsets.UTF_8));
-                    return null;
-                }
-                if (t.isValid()) {
-                    return t;
-                }
-                LOG.warn("Dropping invalid trade: {}", new String(message, StandardCharsets.UTF_8));
+                Trade t = MAPPER.readValue(message, Trade.class);
+                return t != null && t.isValid()
+                        ? TradeRecord.valid(t)
+                        : TradeRecord.rejected(raw, "missing or invalid field");
             } catch (IOException | RuntimeException e) {
-                LOG.warn("Dropping undeserializable record: {}", e.getMessage());
+                return TradeRecord.rejected(raw, e.getMessage());
             }
-            return null;
+        }
+    }
+
+    /** {"raw": ..., "error": ..., "rejected_at": ...} */
+    private static class DeadLetterSerializer implements SerializationSchema<TradeRecord> {
+
+        private static final long serialVersionUID = 1L;
+        private static final ObjectMapper MAPPER = new ObjectMapper();
+
+        @Override
+        public byte[] serialize(TradeRecord r) {
+            try {
+                return MAPPER.writeValueAsBytes(MAPPER.createObjectNode()
+                        .put("raw", r.raw)
+                        .put("error", r.error)
+                        .put("rejected_at", Instant.now().toString()));
+            } catch (IOException e) {
+                throw new IllegalStateException("Cannot serialize a dead letter", e);
+            }
         }
     }
 
