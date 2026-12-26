@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/DiazSk/Real-Time-Cryptocurrency-Market-Analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/DiazSk/Real-Time-Cryptocurrency-Market-Analyzer/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**An end-to-end crypto data platform. It streams every Coinbase trade through Kafka and Flink into TimescaleDB, archives the raw trades to Apache Iceberg, models 90 days of history with dbt and Airflow, and serves a live market terminal.**
+**An end-to-end crypto data platform. It streams every Coinbase trade through Kafka and Flink into TimescaleDB, archives the raw trades to Apache Iceberg, models 90 days of history with dbt and Airflow, and serves a live market analysis site.**
 
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![Apache Kafka](https://img.shields.io/badge/Apache_Kafka-231F20?logo=apachekafka&logoColor=white) ![Apache Flink](https://img.shields.io/badge/Apache_Flink-E6526F?logo=apacheflink&logoColor=white) ![TimescaleDB](https://img.shields.io/badge/TimescaleDB-FDB515?logo=timescale&logoColor=white) ![Apache Iceberg](https://img.shields.io/badge/Apache_Iceberg-4A9FD8) ![Redis](https://img.shields.io/badge/Redis-DC382D?logo=redis&logoColor=white) ![dbt](https://img.shields.io/badge/dbt-FF694B) ![Airflow](https://img.shields.io/badge/Airflow-017CEE?logo=apacheairflow&logoColor=white) ![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?logo=prometheus&logoColor=white) ![Grafana](https://img.shields.io/badge/Grafana-F46800?logo=grafana&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 
@@ -10,29 +10,31 @@
 make start    # Docker only: builds and starts the whole pipeline, then open http://localhost:3000
 ```
 
-![The home page: a live Bitcoin price above a 3D trading pit with eight coloured sides, one per coin, filled with small figures](docs/images/pit.jpg)
+![The home page: a row of 3D metal candlesticks above the words "Every trade, as it happens"](docs/images/home.jpg)
 
-*The home page is a 3D trading pit driven by the pipeline. Each side is a coin, each step is a minute, and every figure is a real trade.*
+*The opening. Each 3D candle is a real minute of Bitcoin trades, and the last one moves with every trade.*
 
-![The market terminal below it: a line that moves with every trade, one-minute candles and a watchlist of eight coins](docs/images/terminal.png)
+![The live view: one-minute candles with unusual moves marked, a list of live trades, and a plain-language reading of how busy and restless Bitcoin is](docs/images/live.jpg)
+
+*Scrolling turns those candles into the live view: the chart, every trade as it happens, unusual moves, and what they mean in plain words.*
 
 ## Highlights
 
-- **Streams every trade, in event time:** 8 Coinbase pairs → Kafka → Flink (dedup, 1-minute OHLCV + VWAP, z-score anomaly alerts, dead-letter topic) → TimescaleDB and Redis → FastAPI → Next.js terminal.
+- **Streams every trade, in event time:** 8 Coinbase pairs → Kafka → Flink (dedup, 1-minute OHLCV + VWAP, z-score anomaly alerts, dead-letter topic) → TimescaleDB and Redis → FastAPI → Next.js site.
 - **Correct under failure:** chaos tests break Flink, Kafka, Postgres, Redis and the producer in eight ways, including a 3-minute Kafka outage. All recovered by themselves, and after the hourly repair jobs **0 of 26,063 trades were missing and 0 candles were wrong**.
 - **Repairs itself:** an hourly Airflow job finds missing trades by their IDs, refetches them, and rebuilds every candle that lacks a trade.
 - **Lakehouse and analytics:** raw trades go to an Apache Iceberg table on S3 storage before retention drops them. About 911k candles are modeled in dbt and feed a [written analysis](analysis/README.md) with baselines and 95% CIs.
 - **Fast:** one API process serves about 1,550 requests/s with 100 clients and no errors, and delivers every live trade to 400 WebSocket clients. Half of all trades are ingested within 63 ms of happening on the exchange, 95% within 230 ms.
 - **Observable:** a Grafana dashboard and Prometheus alerts for a stalled pipeline, missed trades, dead letters, failing checkpoints and consumer lag.
-- **Tested like production:** besides 149 pytest, 26 JUnit and 40 dbt checks, CI replays duplicate, out-of-order, late and malformed trades through real Kafka and Flink, kills Flink halfway, and checks every candle exactly.
+- **Tested like production:** besides 154 pytest, 26 JUnit and 40 dbt checks, CI replays duplicate, out-of-order, late and malformed trades through real Kafka and Flink, kills Flink halfway, and checks every candle exactly.
 
 The reasoning behind each choice, and what it costs, is in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Architecture
 
-**Streaming path:** every Coinbase trade, from the WebSocket feed to the live terminal.
+**Streaming path:** every Coinbase trade, from the WebSocket feed to the live site.
 
-![Streaming path: Coinbase trades flow through a Python producer and Kafka into Apache Flink, which writes candles to TimescaleDB and the latest candle to Redis, both served by FastAPI to the Next.js terminal](docs/diagrams/architecture-streaming.svg)
+![Streaming path: Coinbase trades flow through a Python producer and Kafka into Apache Flink, which writes candles to TimescaleDB and the latest candle to Redis, both served by FastAPI to the Next.js site](docs/diagrams/architecture-streaming.svg)
 
 **Analytics path:** an hourly Airflow DAG backfills history, repairs gaps, archives raw trades to Iceberg, and builds the dbt marts behind the [analysis](analysis/README.md).
 
@@ -45,8 +47,8 @@ The diagram sources are in [`docs/diagrams/`](docs/diagrams/) (HTML, exported to
 - **Late trades:** a trade that arrives after its candle was written is still stored. The hourly `reconcile` job rebuilds any candle that has fewer trades than `raw_trades` does.
 - **Bad messages:** Flink sends anything it can't parse to `crypto-trades-dlq` with the raw payload and the reason. They never stop the job or move event time forward.
 - **Anomaly detection:** an EWMA z-score over 1-minute log returns. It needs 30 candles of warm-up and at least 5 trades per candle, and it fires at |z| > 4. The alert direction comes from the sign of the price move.
-- **Live terminal:** the producer publishes each new trade to Redis so the UI's live line moves on every trade. Candles come from the database at 1m, 5m, 15m or 1h.
-- **3D trading pit:** the crowd on each step comes from that minute's trade count (a step holds 72 figures), and new trades drop in as they stream. It has a plain layout for reduced motion and for browsers without WebGL.
+- **Live view:** the producer publishes each new trade to Redis so the site's chart moves on every trade. Candles come from the database at 1m, 5m, 15m or 1h.
+- **Site:** the 3D candles use the same data as the flat chart they turn into. The weekly pattern, one bar per hour of the week, comes from a dbt mart. Each tracked coin has a page with its live measurements first and CoinGecko's wider facts after. Reduced motion and browsers without WebGL get a flat version of everything.
 
 ### Delivery guarantees
 
@@ -171,7 +173,7 @@ make airflow-setup && make airflow   # Airflow UI on :8080 (separate venv)
 You need Docker with 4 GB of memory. The running pipeline uses about 1.5 GB.
 
 ```bash
-make start         # Kafka, Flink, TimescaleDB, Redis, producer, API and terminal
+make start         # Kafka, Flink, TimescaleDB, Redis, producer, API and site
 make monitoring    # optional: Prometheus and the Grafana dashboard
 make stop          # stop everything and keep the data
 ```
@@ -182,7 +184,7 @@ The first build takes a few minutes; after that, a start takes about 30 seconds.
 
 | Service | URL |
 |---|---|
-| Market terminal | http://localhost:3000 |
+| Market analyzer | http://localhost:3000 |
 | API docs (Swagger) | http://localhost:8000/docs |
 | Flink UI | http://localhost:8082 |
 | Grafana, Prometheus | http://localhost:3001, http://localhost:9090 (`make monitoring`) |
@@ -196,27 +198,29 @@ The [runbook](docs/RUNBOOK.md) covers what to do when an alert fires, how to dep
 
 | Endpoint | Returns |
 |---|---|
+| `GET /api/v1/overview` | Every tracked coin at a glance: price, 24 h totals, and how busy and restless it is compared with its own recent past |
 | `GET /api/v1/latest/{symbol\|all}` | Latest candle from Redis, falling back to Postgres (`X-Data-Source` header) |
 | `GET /api/v1/historical/{symbol}?interval=1m\|5m\|15m\|1h` | OHLCV candles |
 | `GET /api/v1/historical/{symbol}/stats` | 24 h low, high, average and volume |
-| `GET /api/v1/trades/{symbol}?seconds=` | Recent raw trades (up to 300 s) |
+| `GET /api/v1/trades/{symbol}?seconds=` | Recent raw trades with size and taker side (up to 300 s) |
 | `GET /api/v1/alerts/{symbol\|ALL}` | Z-score alerts |
+| `GET /api/v1/patterns/week` | How much prices move in each hour of the week, from the dbt mart `mart_seasonality` |
 | `GET /api/v1/symbols`, `/trending` | Tracked symbols; biggest 24 h movers |
 | `WS /ws/prices/{symbol\|ALL}` | Live `trade` and `price_update` frames |
 | `GET /health`, `/metrics` | Health check; Prometheus metrics |
 
-The tracked symbols live in one place, the `cryptocurrencies` table. To add a pair, insert a row there and restart the producer and API.
+The tracked symbols live in one place, the `cryptocurrencies` table. To add a pair, insert a row there and restart the producer and API. To show it on the site too, add its name, colour and icon to [`frontend/lib/coins.ts`](frontend/lib/coins.ts).
 
 ## Tests and benchmarks
 
 | Command | What it checks |
 |---|---|
-| `make test` | Lint, 149 pytest tests and 26 JUnit tests. One [sample message](tests/contract/trade.json) is tested from both Python and Java, so the producer and Flink can't drift apart |
+| `make test` | Lint, 154 pytest tests and 26 JUnit tests. One [sample message](tests/contract/trade.json) is tested from both Python and Java, so the producer and Flink can't drift apart |
 | `make e2e` | Fixed trades through real Kafka, Flink, Postgres and Redis (about 2 min). Includes duplicates, out-of-order, late and malformed messages, and a TaskManager killed inside an open window. Every candle must match exactly |
 | `make load-test` | REST latency, WebSocket fan-out and freshness (about 9 min) |
 | `make chaos-test` | Eight failures, each checked for lost trades and wrong candles (about 40 min) |
 
-CI has 7 jobs: Python, Flink, the end-to-end test, the frontend build, the database schema, `dbt build` on a seeded database, and the Airflow DAG. The load and chaos tests write their results and conditions to [`benchmarks/results/`](benchmarks/results/).
+CI has 7 jobs: Python, Flink, the end-to-end test, the frontend (types, lint, 6 unit tests, build), the database schema, `dbt build` on a seeded database, and the Airflow DAG. The load and chaos tests write their results and conditions to [`benchmarks/results/`](benchmarks/results/).
 
 ## Known limitations
 
@@ -239,7 +243,7 @@ src/api/           FastAPI app (asyncpg, redis.asyncio)
 analytics/         dbt project: staging, intermediate, marts, tests, docs
 airflow/dags/      Hourly crypto_analytics DAG (Cosmos renders the dbt models)
 analysis/          Market analysis notebook, statistics helpers and charts (make analysis)
-frontend/          Next.js 16 app: 3D pit (three.js, GSAP, Lenis) and terminal (bklit charts, Tailwind v4)
+frontend/          Next.js 16 site: 3D scenes (three.js), motion (GSAP, Lenis) and canvas charts
 monitoring/        Prometheus config, alert rules with tests, Grafana dashboard
 benchmarks/        Load and chaos tests, with their results
 configs/           TimescaleDB schema, continuous aggregates, migrations

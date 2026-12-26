@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-streaming-title architecture-streaming-desc" id="architecture-streaming-root">
-        <title id="architecture-streaming-title">Streaming path: Coinbase trades to the live terminal</title>
-        <desc id="architecture-streaming-desc">Coinbase trades flow through a Python producer and Kafka into Apache Flink, which stores deduplicated one-minute candles in TimescaleDB and the latest candle in Redis, sends alerts and rejected messages back to Kafka topics, both served by FastAPI to the Next.js terminal, while the producer also streams raw ticks to Redis for the live line.</desc>
+        <title id="architecture-streaming-title">Streaming path: Coinbase trades to the live site</title>
+        <desc id="architecture-streaming-desc">Coinbase trades flow through a Python producer and Kafka into Apache Flink, which stores deduplicated one-minute candles in TimescaleDB and the latest candle in Redis, sends alerts and rejected messages back to Kafka topics, both served by FastAPI to the Next.js site, while the producer also streams raw ticks to Redis for the live line.</desc>
         <defs>
       <style>#architecture-streaming-root { --color-paper:  #ffffff;   
       --color-ink:    #2a313a;   
@@ -76,7 +76,7 @@
         <rect x="888" y="372" width="40" height="12" rx="2" fill="#ffffff"/>
         <text x="908" y="381" fill="#636d79" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PUB/SUB</text>
 
-        <!-- FastAPI -> Next.js terminal -->
+        <!-- FastAPI -> Next.js site -->
         <line x1="600" y1="436" x2="548" y2="436" stroke="#0b7a53" stroke-width="1.2" marker-end="url(#architecture-streaming-arrow-link)"/>
         <rect x="554" y="416" width="40" height="12" rx="2" fill="#ffffff"/>
         <text x="574" y="425" fill="#636d79" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">REST/WS</text>
@@ -138,12 +138,12 @@
         <text x="668" y="444" fill="#2a313a" font-size="12" font-weight="600" font-family="'Onest', system-ui, sans-serif" text-anchor="middle">FastAPI</text>
         <text x="668" y="458" fill="#5a6470" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">REST + WebSocket</text>
 
-        <!-- Next.js terminal (client) -->
+        <!-- Next.js site (client) -->
         <rect x="412" y="408" width="136" height="56" rx="6" fill="#ffffff"/>
         <rect x="412" y="408" width="136" height="56" rx="6" fill="#5a6470" stroke="#636d79" stroke-width="1" fill-opacity="0.10"/>
         <rect x="420" y="414" width="40" height="12" rx="2" fill="none" stroke="#636d79" stroke-width="0.8" stroke-opacity="0.40"/>
         <text x="440" y="423" fill="#5a6470" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CLIENT</text>
-        <text x="480" y="444" fill="#2a313a" font-size="12" font-weight="600" font-family="'Onest', system-ui, sans-serif" text-anchor="middle">Next.js terminal</text>
+        <text x="480" y="444" fill="#2a313a" font-size="12" font-weight="600" font-family="'Onest', system-ui, sans-serif" text-anchor="middle">Next.js site</text>
         <text x="480" y="458" fill="#5a6470" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">live line · candles</text>
 
         <!-- ============ LEGEND (bottom strip) ============ -->

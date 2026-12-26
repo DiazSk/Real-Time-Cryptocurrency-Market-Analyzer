@@ -6,7 +6,7 @@ Commands assume the stack was started with `make start`. `make help` lists every
 
 | Service | Address | Notes |
 |---|---|---|
-| Market terminal | http://localhost:3000 | |
+| Market analyzer | http://localhost:3000 | |
 | API | http://localhost:8000/docs | `/health`, and `/metrics` for Prometheus |
 | Flink UI | http://localhost:8082 | |
 | Grafana | http://localhost:3001 | `make monitoring` |

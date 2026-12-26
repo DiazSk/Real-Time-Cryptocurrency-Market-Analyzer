@@ -20,7 +20,7 @@ Why the pipeline is built this way, what each choice costs, and when I would cho
 
 ## Storage
 
-**TimescaleDB for serving, Iceberg for history.** The terminal needs indexed reads in milliseconds, and TimescaleDB adds rollups and retention to plain Postgres. Raw trades are kept there for 7 days only. Iceberg keeps them for good, as Parquet files on cheap object storage that Spark, Trino or DuckDB can read.
+**TimescaleDB for serving, Iceberg for history.** The site needs indexed reads in milliseconds, and TimescaleDB adds rollups and retention to plain Postgres. Raw trades are kept there for 7 days only. Iceberg keeps them for good, as Parquet files on cheap object storage that Spark, Trino or DuckDB can read.
 
 **The lake writes whole days.** One partition per day, replaced in a single atomic snapshot, and only when Postgres holds more of that day. That makes the job safe to rerun and lets repaired trades flow in. The cost is that today's trades aren't in the lake yet. Streaming into Iceberg from Flink would fix that, at the price of many small files and a compaction job.
 
