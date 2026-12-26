@@ -1,8 +1,8 @@
 def test_recent_trades_are_oldest_first_and_say_who_started_them(fakes):
     client, conn, _ = fakes
     conn.fetch_result = [
-        {"id": 1, "time": 1_790_000_000.25, "price": 84000.5, "size": 0.1, "side": "sell"},
         {"id": 2, "time": 1_790_000_001.0, "price": 84001.0, "size": 0.2, "side": "buy"},
+        {"id": 1, "time": 1_790_000_000.25, "price": 84000.5, "size": 0.1, "side": "sell"},
     ]
 
     res = client.get("/api/v1/trades/btc?seconds=60")
@@ -15,7 +15,7 @@ def test_recent_trades_are_oldest_first_and_say_who_started_them(fakes):
         {"id": 2, "time": 1_790_000_001.0, "price": 84001.0, "size": 0.2, "taker_side": "sell"},
     ]
     sql, args = conn.queries[-1]
-    assert "raw_trades" in sql and "ORDER BY t.event_time ASC" in sql
+    assert "raw_trades" in sql and "ORDER BY t.event_time DESC" in sql  # so the limit keeps the newest
     assert args == ("BTC", 60)
 
 

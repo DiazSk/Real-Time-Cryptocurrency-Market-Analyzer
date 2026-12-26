@@ -19,7 +19,7 @@ router = APIRouter(tags=["Trades"])
 @router.get(
     "/trades/{symbol}",
     summary="Recent trades",
-    description="The symbol's trades in the last `seconds` (max 300), oldest first, with the same fields as the "
+    description="The symbol's trades in the last `seconds` (max 300; the newest 5,000), oldest first, with the same fields as the "
                 "WebSocket `trade` frame. `time` is epoch seconds; `taker_side` is who started the trade.",
 )
 async def recent_trades(
@@ -37,7 +37,7 @@ async def recent_trades(
         JOIN cryptocurrencies c ON t.crypto_id = c.id
         WHERE c.symbol = $1
           AND t.event_time >= now() - make_interval(secs => $2)
-        ORDER BY t.event_time ASC
+        ORDER BY t.event_time DESC, t.trade_id DESC
         LIMIT 5000
         """,
         symbol,
@@ -48,6 +48,6 @@ async def recent_trades(
         "seconds": seconds,
         "trades": [
             {"id": r["id"], "time": r["time"], "price": r["price"], "size": r["size"], "taker_side": taker_side(r["side"])}
-            for r in rows
+            for r in reversed(rows)  # the limit has to drop the oldest trades of a busy minute, not the newest
         ],
     }
