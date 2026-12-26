@@ -15,6 +15,7 @@ import { Change } from "@/components/ui/change";
 import { api, type CandleInterval } from "@/lib/api";
 import { fetchCoinOHLC } from "@/lib/coingecko-actions";
 import { fmtPrice, fmtUsd, fmtVolume } from "@/lib/format";
+import { useInView } from "@/lib/use-in-view";
 import type { WsCandle } from "@/lib/ws";
 
 // ── CoinGecko periods (untracked coins) ────────────────────────────────────
@@ -153,6 +154,7 @@ function PriceChartImpl({ symbol, coinId, initialOhlc, liveCandle, height = 236 
   }, [tracked, points, spec]);
 
   const q = tracked ? ours : cg;
+  const [frame, seen] = useInView<HTMLDivElement>({ margin: "400px", once: true }); // hundreds of animated parts
   const intraday = tracked || period === "daily" || period === "weekly";
   const caption = tracked
     ? shown.length
@@ -197,8 +199,8 @@ function PriceChartImpl({ symbol, coinId, initialOhlc, liveCandle, height = 236 
         )}
       </div>
 
-      <div style={{ height }} className="relative">
-        {q.isLoading ? (
+      <div ref={frame} style={{ height }} className="relative">
+        {q.isLoading || !seen ? (
           <div className="skeleton h-full w-full" aria-label="Loading candles" />
         ) : q.error ? (
           <ChartNote>

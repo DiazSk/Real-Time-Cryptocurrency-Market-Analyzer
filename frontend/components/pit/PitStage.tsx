@@ -88,7 +88,8 @@ export function PitStage({
     const font = getComputedStyle(root).getPropertyValue("--font-shoulders") || "sans-serif";
     // The rim signs are painted from the web font, so it has to be there first.
     // three.js is most of this page's JavaScript, so it loads after the price is on screen.
-    Promise.all([import("./scene"), document.fonts.load(`800 40px ${font}`).catch(() => [])]).then(([{ HERO_VIEW, PitScene }]) => {
+    Promise.all([import("./scene"), document.fonts.load(`800 40px ${font}`).catch(() => [])]).then(async ([{ HERO_VIEW, PitScene }]) => {
+      await new Promise((done) => setTimeout(done)); // loading three.js was a long task already
       if (cancelled) return;
       let pit: PitScene;
       try {
@@ -97,6 +98,9 @@ export function PitStage({
         root.dataset.webgl = "off"; // no WebGL: the price, the story and the terminal still work
         return;
       }
+      cleanup = () => pit.dispose();
+      await pit.build();
+      if (cancelled) return;
       scene.current = pit;
       Object.assign(pit.view, fromTheDoor(innerWidth >= 1024, el.parentElement!));
       pit.select(sideOf(symbolRef.current));
@@ -106,9 +110,14 @@ export function PitStage({
       night();
       const theme = new MutationObserver(night);
       theme.observe(root, { attributeFilter: ["data-theme"] });
-      const size = new ResizeObserver(() => pit.resize());
+      let [w, h] = [0, 0];
+      const size = new ResizeObserver(() => {
+        [w, h] = [el.clientWidth, el.clientHeight];
+        pit.resize();
+      });
       size.observe(el);
-      const seen = new IntersectionObserver(([e]) => (e.isIntersecting ? pit.start() : pit.stop()));
+      // The strip left behind the header doesn't count as being seen.
+      const seen = new IntersectionObserver(([e]) => (e.isIntersecting ? pit.start() : pit.stop()), { rootMargin: "-64px 0px 0px" });
       seen.observe(el);
 
       const marks = labels.current;
@@ -117,7 +126,7 @@ export function PitStage({
         LABELS.forEach((step, i) => {
           const p = pit.project(step);
           (marks.children[i] as HTMLElement).style.transform =
-            `translate(${p.x * el.clientWidth}px, ${p.y * el.clientHeight}px) translate(${-50 * pit.view.candles}%, -50%)`;
+            `translate(${p.x * w}px, ${p.y * h}px) translate(${-50 * pit.view.candles}%, -50%)`;
         });
         marks.style.setProperty("--lead", String(1 - pit.view.candles));
       };

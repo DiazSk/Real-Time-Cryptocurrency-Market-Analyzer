@@ -9,6 +9,7 @@ import { LiveYAxis } from "@/components/charts/live-y-axis";
 import { Grid } from "@/components/charts/grid";
 import { api } from "@/lib/api";
 import { fmtPrice } from "@/lib/format";
+import { useInView } from "@/lib/use-in-view";
 import type { LivePoint } from "@/lib/ws";
 
 const WINDOW_S = 60;
@@ -58,11 +59,12 @@ export function LivePriceChart({
 }) {
   const { data, seedLoading } = useLiveWindow(symbol, points);
   const last = data.at(-1);
+  const [frame, inView] = useInView<HTMLDivElement>(); // the line redraws itself all the time
 
   return (
     <section aria-label={`Live trades for ${symbol}`} className="rule-live pt-2">
-      <div className="relative" style={{ height }}>
-        {last ? (
+      <div ref={frame} className="relative" style={{ height }}>
+        {!inView ? null : last ? (
           <LiveLineChart
             key={symbol}
             data={data}

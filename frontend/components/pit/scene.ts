@@ -73,6 +73,8 @@ type Side = {
   prices: Map<number, StepCandle>;
   /** The candles no longer match `prices`. */
   stale: boolean;
+  /** Someone on this side is still moving. */
+  busy: boolean;
   drawnAt: number;
   figures: Figure[];
   far: THREE.BufferGeometry;
@@ -83,12 +85,24 @@ const apothem = (step: number) => FLOOR + step * TREAD;
 const easeOut = (t: number) => 1 - (1 - t) ** 4;
 
 const tint = (g: THREE.BufferGeometry, c: THREE.Color) => {
-  const n = g.attributes.position.count;
-  return g.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => c.toArray()[i % 3]), 3));
+  const colors = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < colors.length; i += 3) c.toArray(colors, i);
+  return g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+};
+
+/** Stands in for the jacket colour in the shared figures. */
+const CLOTH = new THREE.Color(1, 0, 1);
+
+/** The same figure in another side's jacket: built once, copied eight times. */
+const dye = (g: THREE.BufferGeometry, jacket: THREE.Color) => {
+  const copy = g.clone();
+  const { array } = copy.attributes.color;
+  for (let i = 0; i < array.length; i += 3) if (array[i] === 1 && array[i + 1] === 0 && array[i + 2] === 1) jacket.toArray(array, i);
+  return copy;
 };
 
 /** From across the hall a trader is a coat and a head of hair. */
-function farFigure(jacket: THREE.Color) {
+function farFigure(jacket = CLOTH) {
   return mergeGeometries([
     tint(new THREE.CylinderGeometry(0.052, 0.082, 0.3, 7, 1).translate(0, 0.15, 0), jacket),
     tint(new THREE.SphereGeometry(0.056, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.295, 0), jacket),
@@ -97,7 +111,7 @@ function farFigure(jacket: THREE.Color) {
 }
 
 /** Up close: trousers, a cut jacket with an open collar, a badge and hair. */
-function nearFigure(jacket: THREE.Color) {
+function nearFigure(jacket = CLOTH) {
   const leg = (x: number) => tint(new THREE.CylinderGeometry(0.026, 0.022, 0.16, 7, 1, true).translate(x, 0.08, 0), TROUSERS);
   const shoe = (x: number) => tint(new THREE.SphereGeometry(0.026, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.7, 1.6).translate(x, 0, 0.012), INK);
   return mergeGeometries([
@@ -112,7 +126,7 @@ function nearFigure(jacket: THREE.Color) {
 }
 
 /** A right arm hung from the shoulder: `out` swings it sideways, `ahead` towards the floor of the pit. */
-function armShape(jacket: THREE.Color, out: number, ahead: number) {
+function armShape(out: number, ahead: number, jacket = CLOTH) {
   return mergeGeometries([
     tint(new THREE.CylinderGeometry(0.016, 0.02, 0.17, 7).translate(0, 0.085, 0), jacket),
     tint(new THREE.SphereGeometry(0.02, 7, 5).scale(1, 1.25, 0.7).translate(0, 0.19, 0), SKIN[1]),
@@ -172,6 +186,18 @@ export class PitScene {
   private sun = new THREE.DirectionalLight("#fff3dc", 2.5);
   private sky = new THREE.HemisphereLight("#fffaf0", "#d8a86c", 1.3);
   // Shared, because candles are rebuilt every minute and three.js never frees these by itself.
+  private staircase = mergeGeometries(Array.from({ length: STEPS }, (_, k) => slab(apothem(k), apothem(k + 1), (k + 1) * RISER)));
+  private parts = {
+    rim: slab(apothem(STEPS), apothem(STEPS) + RIM, STEPS * RISER + 0.5),
+    far: farFigure(),
+    near: nearFigure(),
+    arms: [armShape(Math.PI - 0.14, 0), armShape(0.22, 0), armShape(0.1, 0.55), armShape(0.75, 0.15)],
+    head: mergeGeometries([
+      new THREE.SphereGeometry(0.046, 12, 8).translate(0, 0.405, 0),
+      new THREE.CylinderGeometry(0.019, 0.022, 0.05, 7, 1).translate(0, 0.352, 0),
+    ]),
+    foot: new THREE.CircleGeometry(0.13, 10).rotateX(-Math.PI / 2).translate(0, 0.004, 0),
+  };
   private candleParts = {
     box: BOX,
     edges: new THREE.EdgesGeometry(BOX),
@@ -213,6 +239,7 @@ export class PitScene {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 1.6;
+    this.renderer.shadowMap.autoUpdate = false; // the light never moves: see castShadows()
     this.scene.add(this.sun, this.sky, this.pit);
 
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.ShadowMaterial({ color: "#16130F", opacity: 0.26 }));
@@ -221,11 +248,21 @@ export class PitScene {
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    SIDES.forEach((symbol, i) => this.sides.push(this.buildSide(symbol, i)));
     this.tickets = this.buildTickets();
     this.floor = this.buildFloor();
     this.pit.add(this.tickets, this.floor);
     this.resize();
+  }
+
+  /** The eight sides, one per task, so the page still answers a tap while the model is going up. */
+  async build() {
+    for (const [i, symbol] of SIDES.entries()) {
+      await new Promise((done) => setTimeout(done));
+      if (this.gone) return;
+      this.sides.push(this.buildSide(symbol, i));
+    }
+    // Compiled off the main thread where the browser can, before the first frame needs them.
+    await this.renderer.compileAsync(this.scene, this.camera);
   }
 
   /**
@@ -309,12 +346,11 @@ export class PitScene {
     const group = new THREE.Group();
     group.rotation.y = -i * EIGHTH;
 
-    const blocks = Array.from({ length: STEPS }, (_, k) => slab(apothem(k), apothem(k + 1), (k + 1) * RISER));
-    const steps = new THREE.Mesh(mergeGeometries(blocks), this.clipped(this.grounded(new THREE.MeshLambertMaterial({ color: PLASTER }))));
+    const steps = new THREE.Mesh(this.staircase, this.clipped(this.grounded(new THREE.MeshLambertMaterial({ color: PLASTER }))));
 
     const top = STEPS * RISER + 0.5;
     const rim = new THREE.Mesh(
-      slab(apothem(STEPS), apothem(STEPS) + RIM, top),
+      this.parts.rim,
       this.clipped(new THREE.MeshLambertMaterial({ color: jacket })),
     );
     rim.name = "rim";
@@ -325,8 +361,8 @@ export class PitScene {
     plate.rotation.x = -Math.PI / 2;
     plate.position.set(0, top + 0.012, -(apothem(STEPS) + RIM / 2));
 
-    const far = farFigure(jacket);
-    const near = nearFigure(jacket);
+    const far = dye(this.parts.far, jacket);
+    const near = dye(this.parts.near, jacket);
     const cloth = this.clipped(this.alive(new THREE.MeshLambertMaterial({ vertexColors: true })));
     const skin = this.clipped(this.alive(new THREE.MeshLambertMaterial({ color: WHITE })));
     const max = STEP_CAPACITY * (STEPS + 1);
@@ -341,18 +377,11 @@ export class PitScene {
       return mesh;
     };
     const bodies = instanced(far, cloth);
-    const heads = instanced(
-      mergeGeometries([
-        new THREE.SphereGeometry(0.046, 12, 8).translate(0, 0.405, 0),
-        new THREE.CylinderGeometry(0.019, 0.022, 0.05, 7, 1).translate(0, 0.352, 0),
-      ]),
-      skin,
-    );
+    const heads = instanced(this.parts.head, skin);
     for (let k = 0; k < max; k++) heads.setColorAt(k, SKIN[(k * 7 + i * 3) % SKIN.length]);
-    const arms = [armShape(jacket, Math.PI - 0.14, 0), armShape(jacket, 0.22, 0), armShape(jacket, 0.1, 0.55), armShape(jacket, 0.75, 0.15)]
-      .map((g) => instanced(g, cloth));
+    const arms = this.parts.arms.map((g) => instanced(dye(g, jacket), cloth));
     const feet = instanced(
-      new THREE.CircleGeometry(0.13, 10).rotateX(-Math.PI / 2).translate(0, 0.004, 0),
+      this.parts.foot,
       this.clipped(new THREE.MeshBasicMaterial({ color: "#4a2c10", transparent: true, opacity: 0.26, depthWrite: false })),
     );
     feet.castShadow = feet.receiveShadow = false;
@@ -366,7 +395,7 @@ export class PitScene {
     const crown = new THREE.Group().add(rim, plate);
     group.add(steps, crown, bodies, heads, ...arms, feet, candles);
     this.pit.add(group);
-    return { group, steps, rim: crown, bodies, heads, arms, feet, candles, prices: new Map(), stale: true, drawnAt: 0, figures: [], far, near };
+    return { group, steps, rim: crown, bodies, heads, arms, feet, candles, prices: new Map(), stale: true, busy: false, drawnAt: 0, figures: [], far, near };
   }
 
   private buildFloor() {
@@ -438,6 +467,7 @@ export class PitScene {
     f.from.copy(f.to);
     if (animate) f.from.y += 1.5;
     side.figures.push(f);
+    side.busy = true;
   }
 
   /** A trade that just happened. */
@@ -540,6 +570,7 @@ export class PitScene {
     const t = this.now();
     for (const side of this.sides) {
       side.stale = true; // every candle moves back a step too
+      side.busy = true;
       for (const f of side.figures) {
         this.at(f, t, f.from);
         this.place(f, f.to);
@@ -562,6 +593,7 @@ export class PitScene {
     this.turnTo = current + Math.atan2(Math.sin(target - current), Math.cos(target - current));
     this.turnStart = this.opts.still ? -10 : this.now();
     this.selected = sideIndex;
+    this.shadowsUntil = this.now() + 1.6;
   }
 
   setNight(night: boolean) {
@@ -615,9 +647,13 @@ export class PitScene {
     cancelAnimationFrame(this.frame);
   }
 
+  private gone = false;
+
   dispose() {
+    this.gone = true;
     this.stop();
     for (const side of this.sides) [side.near, side.far].forEach((g) => g.dispose());
+    Object.values(this.parts).flat().forEach((g) => g.dispose());
     this.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();
@@ -652,10 +688,12 @@ export class PitScene {
   private hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 
   private updateCrowd(side: Side, t: number) {
+    if (!side.busy) return;
     const before = side.figures.length;
     side.figures = side.figures.filter((f) => !(f.leaving && f.settled));
     const removed = side.figures.length !== before;
-    let changed = removed;
+    let [first, last] = [Infinity, -1];
+    side.busy = false;
     side.figures.forEach((f, i) => {
       if (f.settled && !removed) return;
       const k = this.at(f, t, this.dummy.position);
@@ -665,14 +703,51 @@ export class PitScene {
       this.dummy.updateMatrix();
       for (const m of [side.bodies, side.heads, side.feet]) m.setMatrixAt(i, this.dummy.matrix);
       side.arms.forEach((m, k) => m.setMatrixAt(i, f.arm === k ? this.dummy.matrix : this.hidden));
-      if (k >= 1) f.settled = true;
-      changed = true;
+      f.settled = k >= 1;
+      if (!f.settled || f.leaving) side.busy = true;
+      first = Math.min(first, i);
+      last = i;
     });
-    if (!changed) return;
+    this.shadowsDue = true;
     for (const m of [side.bodies, side.heads, side.feet, ...side.arms]) {
       m.count = side.figures.length;
+      if (last < 0) continue;
+      m.instanceMatrix.addUpdateRange(first * 16, (last - first + 1) * 16); // only the figures that moved
       m.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  private shadowsDue = true;
+  private shadowsAt = -1;
+  /** Until then the model itself is moving, so its shadows follow every frame. */
+  private shadowsUntil = Infinity;
+  private shape = "";
+
+  /** Shadows are half the drawing, so they're only redrawn when something that casts one has moved. */
+  private castShadows(t: number, close: boolean) {
+    const { candles, isolate } = this.view;
+    const shape = `${candles}|${isolate}|${close}`;
+    if (shape !== this.shape) this.shadowsUntil = t + 0.1;
+    this.shape = shape;
+    if (t > this.shadowsUntil && !(this.shadowsDue && t - this.shadowsAt > 0.1)) return;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowsDue = false;
+    this.shadowsAt = t;
+  }
+
+  private lastFrame = 0;
+  private slow = 0;
+
+  /** A device that can't keep up gets fewer pixels rather than fewer frames. */
+  private keepPace(t: number) {
+    const ms = (t - this.lastFrame) * 1000;
+    this.lastFrame = t;
+    if (ms > 200) return; // just started, or the tab was away
+    this.slow = this.slow * 0.96 + ms * 0.04;
+    const ratio = this.renderer.getPixelRatio();
+    if (this.slow < 21 || ratio <= 1) return;
+    this.renderer.setPixelRatio(Math.max(1, ratio - 0.25));
+    this.slow = 12; // judge the new size afresh
   }
 
   private updateTickets(t: number) {
@@ -718,6 +793,7 @@ export class PitScene {
       side.candles.visible = chosen && v.candles > 0.01;
       if (side.candles.visible && side.stale && t - side.drawnAt > 0.25) {
         this.drawCandles(side);
+        this.shadowsDue = true;
         side.stale = false;
         side.drawnAt = t;
       }
@@ -740,6 +816,8 @@ export class PitScene {
       this.camera.fov = v.fov;
       this.camera.updateProjectionMatrix();
     }
+    this.keepPace(t);
+    this.castShadows(t, close);
     this.renderer.render(this.scene, this.camera);
     this.onFrame?.();
   }

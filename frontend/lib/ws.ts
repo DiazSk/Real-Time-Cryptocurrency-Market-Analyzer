@@ -52,7 +52,6 @@ const RECONNECT_MAX_MS = 30_000;
 export function useCryptoSocket(symbol: string, opts: Options = {}) {
   const [status, setStatus] = useState<WsStatus>("connecting");
   const [latestBySymbol, setLatestBySymbol] = useState<Record<string, WsCandle>>({});
-  const [lastTrade, setLastTrade] = useState<TradeFrame | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptsRef = useRef(0);
@@ -132,7 +131,6 @@ export function useCryptoSocket(symbol: string, opts: Options = {}) {
         onMessageRef.current?.(parsed);
 
         if (parsed.type === "trade") {
-          setLastTrade(parsed);
           onTradeRef.current?.(parsed);
           return;
         }
@@ -168,13 +166,15 @@ export function useCryptoSocket(symbol: string, opts: Options = {}) {
     };
   }, [symbol]);
 
-  return { status, latestBySymbol, lastTrade };
+  return { status, latestBySymbol };
 }
 
 export type LivePoint = { time: number; value: number };
 
 /** Trade points kept per symbol for the live line (60 s window on screen). */
 const MAX_POINTS = 500;
+/** A busy second holds dozens of trades. React hears about them this often; `onTrade` hears each one. */
+const FLUSH_MS = 250;
 
 /**
  * useCryptoSocket plus the per-symbol state both live surfaces need: last trade
@@ -183,15 +183,26 @@ const MAX_POINTS = 500;
  */
 export function useLiveTrades(symbol: string, onTrade?: (trade: TradeFrame) => void) {
   const [series, setSeries] = useState<Record<string, LivePoint[]>>({});
+  const waiting = useRef<Record<string, LivePoint[]>>({});
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const batch = Object.entries(waiting.current);
+      if (!batch.length) return;
+      waiting.current = {};
+      setSeries((prev) => {
+        const next = { ...prev };
+        for (const [s, pts] of batch) next[s] = [...(prev[s] ?? []), ...pts].slice(-MAX_POINTS);
+        return next;
+      });
+    }, FLUSH_MS);
+    return () => clearInterval(id);
+  }, []);
 
   const socket = useCryptoSocket(symbol, {
     onTrade: (t) => {
       onTrade?.(t);
-      setSeries((prev) => {
-        const pts = prev[t.symbol] ?? [];
-        const next = [...pts, { time: t.time, value: t.price }];
-        return { ...prev, [t.symbol]: next.length > MAX_POINTS ? next.slice(-MAX_POINTS) : next };
-      });
+      (waiting.current[t.symbol] ??= []).push({ time: t.time, value: t.price });
     },
   });
 
