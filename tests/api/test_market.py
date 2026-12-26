@@ -8,9 +8,10 @@ NOW = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
 def test_overview_measures_every_coin_up_to_the_same_minute(fakes):
     client, conn, _ = fakes
     conn.fetchrow_result = {"minute": NOW}
-    conn.fetch_result = [{"symbol": "BTC", "price": 84000.0, "price_24h_ago": None}]
+    conn.fetch_result = [{"symbol": "BTC", "since": NOW, "price": 84000.0, "price_24h_ago": None}]
     body = client.get("/api/v1/overview").json()
-    assert body == {"as_of": "2026-01-01T12:01:00+00:00", "coins": {"BTC": {"price": 84000.0, "price_24h_ago": None}}}
+    assert body == {"since": "2026-01-01T12:00:00+00:00", "as_of": "2026-01-01T12:01:00+00:00",
+                    "coins": {"BTC": {"price": 84000.0, "price_24h_ago": None}}}
     assert conn.queries[1][1] == (NOW,)
 
 

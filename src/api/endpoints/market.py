@@ -23,10 +23,10 @@ OVERVIEW_SQL = """
         FROM price_aggregates_1m
         WHERE window_start > $1::timestamptz - INTERVAL '24 hours' AND window_start <= $1
     ),
-    history AS (  -- minutes recorded before the newest one, at most the hour it is compared with
-        SELECT LEAST(60, EXTRACT(EPOCH FROM $1 - min(window_start)) / 60) AS minutes FROM day
+    history AS (  -- the hour the newest minute is compared with is shorter just after the first start
+        SELECT min(window_start) AS since, LEAST(60, EXTRACT(EPOCH FROM $1 - min(window_start)) / 60) AS minutes FROM day
     )
-    SELECT c.symbol,
+    SELECT c.symbol, max(h.since) AS since,
            last(d.close_price, d.window_start)::float8                        AS price,
            max(d.high_price)::float8                                          AS high_24h,
            min(d.low_price)::float8                                           AS low_24h,
@@ -64,7 +64,8 @@ OVERVIEW_SQL = """
     "/overview",
     summary="Every tracked coin at a glance",
     description="Price, 24-hour totals, and how the last minute and hour compare with the coin's own recent past. "
-                "Everything is measured up to `as_of`, the end of the newest finished minute. "
+                "Everything is measured from `since` (24 hours ago, or the pipeline's first minute if that is later) "
+                "to `as_of`, the end of the newest finished minute. "
                 "`price_1h_ago` and `price_24h_ago` are null until the pipeline has run that long.",
 )
 async def overview(pool: asyncpg.Pool = Depends(get_pool)):
@@ -74,8 +75,9 @@ async def overview(pool: asyncpg.Pool = Depends(get_pool)):
     minute = newest["minute"]
     rows = await pool.fetch(OVERVIEW_SQL, minute)
     return {
+        "since": rows[0]["since"].isoformat(),
         "as_of": (minute + timedelta(minutes=1)).isoformat(),
-        "coins": {row["symbol"]: {k: v for k, v in row.items() if k != "symbol"} for row in rows},
+        "coins": {row["symbol"]: {k: v for k, v in row.items() if k not in ("symbol", "since")} for row in rows},
     }
 
 
