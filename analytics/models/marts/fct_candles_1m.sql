@@ -1,4 +1,4 @@
--- full_refresh=false: the source tables keep 90 days, so rebuilding from them would delete the older
+-- full_refresh=false: the source tables keep 90 to 120 days, so rebuilding from them would delete the older
 -- history that only this table has. `dbt build --full-refresh` skips it.
 {{ config(materialized='incremental', unique_key=['crypto_id', 'bucket'], full_refresh=false) }}
 

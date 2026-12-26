@@ -165,8 +165,9 @@ unit_tests:
         is_incremental: true
     given:
       - input: this
-        rows:
-          - {crypto_id: 1, bucket: '2026-09-26 12:00:00+00', loaded_at: '2026-09-27 08:00:00+00'}
+        format: sql  # dict rows would read the column types from the table, which a first build doesn't have yet
+        rows: |
+          select 1 as crypto_id, timestamptz '2026-09-26 12:00:00+00' as bucket, timestamptz '2026-09-27 08:00:00+00' as loaded_at
       - input: ref('int_candles_unified')
         rows:
           - {crypto_id: 1, symbol: BTC, bucket: '2026-09-26 12:00:00+00', close: 10, loaded_at: '2026-09-27 08:00:00+00'}
