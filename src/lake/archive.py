@@ -31,10 +31,11 @@ ARROW_SCHEMA = pa.schema([
     ("ingest_time", TIMESTAMP),
     ("source", pa.string()),
 ])
+# A day counts as finished 10 minutes after midnight, once reconcile (5 minutes behind) has covered all of it.
 DAYS_SQL = """
 SELECT (event_time AT TIME ZONE 'UTC')::date AS day, count(*)
 FROM raw_trades
-WHERE event_time < date_trunc('day', now(), 'UTC')
+WHERE event_time < date_trunc('day', now() - INTERVAL '10 minutes', 'UTC')
 GROUP BY 1 ORDER BY 1
 """
 # Sorted, so that Parquet's min/max statistics let a query for one symbol skip the rest of the file.

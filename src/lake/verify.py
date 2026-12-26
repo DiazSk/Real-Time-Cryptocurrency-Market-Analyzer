@@ -40,9 +40,15 @@ def candles_from_trades(trades: pa.Table) -> pa.Table:
     }).cast(CANDLE_SCHEMA)
 
 
+def count_differences(a: pa.Table, b: pa.Table) -> int:
+    """How many candles are missing from either side or not identical."""
+    a, b = ({(r["symbol"], r["minute"]): r for r in t.to_pylist()} for t in (a, b))
+    return sum(a.get(key) != b.get(key) for key in a.keys() | b.keys())
+
+
 def verify_day(conn, table: Table, day: date) -> tuple[int, int]:
-    """(candles rebuilt from the lake, how many of them TimescaleDB lacks or has different)"""
+    """(candles rebuilt from the lake, how many differ from TimescaleDB's or exist on one side only)"""
     start, end = bounds(day)
     rebuilt = candles_from_trades(table.scan(row_filter=on_day(day)).to_arrow())
-    stored = {tuple(r.values()) for r in copy_to_arrow(conn, CANDLES_SQL.format(start=start, end=end), CANDLE_SCHEMA).to_pylist()}
-    return rebuilt.num_rows, sum(tuple(r.values()) not in stored for r in rebuilt.to_pylist())
+    stored = copy_to_arrow(conn, CANDLES_SQL.format(start=start, end=end), CANDLE_SCHEMA)
+    return rebuilt.num_rows, count_differences(rebuilt, stored)

@@ -31,13 +31,15 @@ with DAG(
     tags=["analytics", "dbt"],
     doc_md=__doc__,
 ):
-    def python_step(task_id, module):
-        return BashOperator(task_id=task_id, bash_command=f"cd {REPO} && {PYTHON} -m {module}")
+    def python_step(task_id, module, **kwargs):
+        return BashOperator(task_id=task_id, bash_command=f"cd {REPO} && {PYTHON} -m {module}", **kwargs)
 
     backfill_candles = python_step("backfill_candles", "src.backfill candles")
     repair_trade_gaps = python_step("repair_trade_gaps", "src.backfill gaps")
     reconcile_candles = python_step("reconcile_candles", "src.backfill reconcile")
-    archive_trades = python_step("archive_trades", "src.lake archive")
+    # Runs even if a step before it failed: raw trades are dropped after 7 days, archived or not.
+    # Trades repaired later still reach the lake, because a day that gained trades is rewritten.
+    archive_trades = python_step("archive_trades", "src.lake archive", trigger_rule="all_done")
     verify_archive = python_step("verify_archive", "src.lake verify")
     check_freshness = BashOperator(
         task_id="check_source_freshness",
